@@ -27,6 +27,7 @@ import {
 import moment from "jalali-moment";
 import type {
   DepoChartsResponse,
+  DepoDailyResponse,
   DepoEstimateResponse,
   DepoTableQuery,
   DepoTableResponse,
@@ -227,11 +228,81 @@ export async function getDepoTable(
   };
 }
 
+/**
+ * Per-day rows for the coverage calendar.
+ *
+ * Only meaningful for a multi-day range (`monthly`/`weekly`): the point of the
+ * call is to show *when* each service had data inside the range the table
+ * collapses into one row.
+ *
+ * `DepoCount` is summed per day here, not point-in-time: the question this
+ * answers is "did this service exist on this day", whereas the table's
+ * `DepoCount` is the last-day snapshot its own status maths is built on.
+ *
+ * Grouped by the same keys the table groups by (service, city, bill, case) plus
+ * the day, so each row's calendar reflects *its own* data. Grouping by service
+ * alone would make two rows of the same service show an identical calendar even
+ * when only one city/bill/case combination actually had data on a given day.
+ */
+export async function getDepoDaily(
+  query: DepoTableQuery,
+  permittedCities: string[],
+): Promise<DepoDailyResponse> {
+  const allowedCities = resolveCityFilter(query.cities, permittedCities);
+  const empty: DepoDailyResponse = { rows: [] };
+  if (query.cities?.length && !allowedCities.length) return empty;
+
+  const dates = (query.dates ?? []).filter(Boolean);
+  const ranges = depoRanges(query.periodType, dates);
+  if (!ranges.length) return empty;
+
+  const where = depoWhere(query, allowedCities, ranges);
+
+  const querySql = sql`
+    SELECT
+      d.ServiceName,
+      d.CityName,
+      d.BillType,
+      d.CaseType,
+      d.Start_Date,
+      COALESCE(SUM(d.EntryCount), 0) AS EntryCount,
+      COALESCE(SUM(d.Capicity), 0) AS Capicity,
+      COALESCE(SUM(d.DepoCount), 0) AS DepoCount
+    FROM depos AS d
+    ${where}
+    GROUP BY d.ServiceName, d.CityName, d.BillType, d.CaseType, d.Start_Date
+    ORDER BY d.Start_Date ASC, d.ServiceName ASC
+  `;
+
+  const rows = await execute<{
+    ServiceName: string;
+    CityName: string;
+    BillType: string | null;
+    CaseType: string | null;
+    Start_Date: string;
+    EntryCount: number;
+    Capicity: number;
+    DepoCount: number;
+  }>(querySql);
+
+  return {
+    rows: rows.map((row) => ({
+      ServiceName: String(row.ServiceName ?? ""),
+      CityName: String(row.CityName ?? ""),
+      BillType: row.BillType == null ? null : String(row.BillType),
+      CaseType: row.CaseType == null ? null : String(row.CaseType),
+      Start_Date: String(row.Start_Date ?? ""),
+      EntryCount: Number(row.EntryCount ?? 0),
+      Capicity: Number(row.Capicity ?? 0),
+      DepoCount: Number(row.DepoCount ?? 0),
+    })),
+  };
+}
+
 /** Service-level table, city breakdown and KPI totals — one round trip. */
 export async function getDepoCharts(
   query: DepoTableQuery,
   permittedCities: string[],
-
 ): Promise<DepoChartsResponse> {
   const allowedCities = resolveCityFilter(query.cities, permittedCities);
   const empty: DepoChartsResponse = {

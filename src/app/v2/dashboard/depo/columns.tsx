@@ -17,6 +17,11 @@
 import { cn } from "~/lib/utils";
 import type { TableColumn } from "~/components/motion/table";
 import type { DepoTableRow } from "~/server/ramp-performance/params";
+import {
+  DepoCoverageCalendar,
+  coverageKey,
+  type ServiceDailyIndex,
+} from "./components/depo-coverage";
 
 const num = new Intl.NumberFormat("fa-IR");
 
@@ -46,6 +51,7 @@ export type DepoColumnKey =
   | "rowNumber"
   | "CityName"
   | "ServiceName"
+  | "ServiceDays"
   | "BillType"
   | "CaseType"
   | "DepoCount"
@@ -56,10 +62,28 @@ export type DepoColumnKey =
 
 export type DepoColumn = TableColumn<DepoTableRow> & { key: DepoColumnKey };
 
-export function buildDepoColumns(
+export type BuildDepoColumnsOptions = {
   /** Rows already shown on earlier pages; keeps row numbers absolute. */
+  pageOffset?: number;
+  /**
+   * Daily coverage per service, when the range spans multiple days.
+   *
+   * `null`/`undefined` in daily mode hides the column: one row already *is* one
+   * day, so a calendar over it would always show a single filled cell.
+   */
+  coverage?: Map<string, ServiceDailyIndex> | null;
+  /** Called when a calendar day is picked; drills the page into that day. */
+  onPickDay?: (dateString: string) => void;
+  /** Daily rows still in flight, so cells can pulse instead of reading "—". */
+  coverageLoading?: boolean;
+};
+
+export function buildDepoColumns({
   pageOffset = 0,
-): DepoColumn[] {
+  coverage,
+  onPickDay,
+  coverageLoading = false,
+}: BuildDepoColumnsOptions = {}): DepoColumn[] {
   const number = (value: number) => (
     <span className="tabular-nums">{num.format(value)}</span>
   );
@@ -90,6 +114,37 @@ export function buildDepoColumns(
       width: "200px",
       sortable: true,
     },
+    // Only meaningful when the range spans several days (weekly/monthly): the
+    // table collapses the range into one row, so this is the only place that
+    // says *when* the service actually appeared.
+    ...(coverage
+      ? ([
+          {
+            key: "ServiceDays",
+            header: "روزهای داده",
+            width: "124px",
+            align: "center",
+            // Not sortable: the server sorts on the aggregated row columns and
+            // would reject this key. Sorting by coverage is a client concern
+            // over data the page does not hold in full.
+            cell: (row: DepoTableRow) => (
+              <DepoCoverageCalendar
+                serviceName={row.ServiceName}
+                entry={coverage.get(
+                  coverageKey(
+                    row.CityName,
+                    row.ServiceName,
+                    row.BillType,
+                    row.CaseType,
+                  ),
+                )}
+                loading={coverageLoading}
+                onPickDay={(dateString) => onPickDay?.(dateString)}
+              />
+            ),
+          } satisfies DepoColumn,
+        ] as DepoColumn[])
+      : []),
     {
       key: "BillType",
       header: "نوع صورت‌حساب",

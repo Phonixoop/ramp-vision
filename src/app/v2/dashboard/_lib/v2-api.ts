@@ -22,6 +22,7 @@ import {
 
 import type {
   DepoChartsResponse,
+  DepoDailyResponse,
   DepoEstimateResponse,
   DepoTableQuery,
   DepoTableResponse,
@@ -196,6 +197,26 @@ export function useDepoEstimate(
     enabled: Boolean(query),
     placeholderData: keepPreviousData,
     staleTime: 60_000,
+  });
+}
+
+/**
+ * Per-day rows behind the selected range.
+ *
+ * Only fetched for ranges that span more than one day (`monthly`/`weekly`):
+ * in daily mode the table row already *is* one day, so there is nothing to
+ * expand and the rail is hidden.
+ */
+export function useDepoDaily(
+  query: DepoTableQuery | null,
+): UseQueryResult<DepoDailyResponse> {
+  return useQuery({
+    queryKey: ["v2", "depo-daily", query],
+    queryFn: ({ signal }) =>
+      getJson<DepoDailyResponse>(`${BASE}/depo/daily`, toSearchParams(query!), signal),
+    enabled: Boolean(query),
+    placeholderData: keepPreviousData,
+    staleTime: 120_000,
   });
 }
 

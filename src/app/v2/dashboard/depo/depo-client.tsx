@@ -1,12 +1,21 @@
 /**
  * The v2 depo page.
  *
- * Three endpoints back this screen, each owning one concern:
+ * Four endpoints back this screen, each owning one concern:
  *
  * - `/depo/table`    — one page of rows; paging/sorting never re-derives cards
  * - `/depo/charts`   — KPI totals + per-service/per-city aggregates over the
  *                      whole filtered set
  * - `/depo/estimate` — the completion projection (v1's four queries in one)
+ * - `/depo/daily`    — per-day rows behind a multi-day range, for the coverage
+ *                      column and the calendar rail
+ *
+ * That last one exists because a monthly row collapses the whole month into one
+ * line: it says how much depo a service had, never *which days* the service
+ * name actually appeared on. Spotting a name that only exists for a few days —
+ * the case where a robot rule needs adding — required opening the calendar day
+ * by day. Now a row carries its own day coverage, and a rail shows the whole
+ * range at a glance; clicking either drills the page into that single day.
  *
  * Filters live in the URL through `useUrlParams` and every endpoint receives
  * the identical query object, so a shared link reproduces the whole screen while
@@ -29,12 +38,15 @@ import { Table } from "~/components/motion/table";
 import type { SortState } from "~/components/motion/table";
 import {
   useDepoCharts,
+  useDepoDaily,
   useDepoEstimate,
   useDepoOptions,
   useDepoTable,
 } from "../_lib/v2-api";
 import type { DepoTableRow } from "~/server/ramp-performance/params";
 import { buildDepoColumns } from "./columns";
+import { buildServiceDailyIndex } from "./components/depo-coverage";
+import { DepoCalendarRail } from "./components/depo-calendar-rail";
 import { DepoColumnsMenu } from "./components/depo-columns-menu";
 import { DepoPagination } from "./components/depo-pagination";
 import { DepoCards } from "./components/depo-cards";
@@ -76,7 +88,6 @@ function depoRowId(row: DepoTableRow): string {
     row.CaseType ?? "",
   ].join("|");
 }
-
 /** Columns that must stay visible: the positional anchor. */
 const LOCKED_COLUMNS = new Set<string>(["rowNumber"]);
 
@@ -92,14 +103,52 @@ export function DepoClient({ searchParams }: DepoClientProps) {
   const chartsQuery = useDepoCharts(query);
   const estimateQuery = useDepoEstimate(query);
   const optionsQuery = useDepoOptions();
+  // A single day needs no expansion: the row already is that day. Monthly and
+  // weekly collapse several days into one row, which is where the coverage
+  // column earns its place.
+  const showCoverage = params.period !== "روزانه";
+  const dailyQuery = useDepoDaily(showCoverage ? query : null);
 
   const rows = tableQuery.data?.rows ?? [];
   const total = tableQuery.data?.total ?? 0;
 
+  const coverage = useMemo(
+    () => (showCoverage ? buildServiceDailyIndex(dailyQuery.data?.rows) : null),
+    [showCoverage, dailyQuery.data?.rows],
+  );
+
+  /**
+   * Drill the whole page into one day.
+   *
+   * Both the coverage column and the calendar rail call this, so a click means
+   * the same thing everywhere: keep the dimension filters (city/service/bill/
+   * case), switch to daily, select that one day, reset to page 1 because the
+   * row count changes completely.
+   */
+  const handlePickDay = useCallback(
+    (dateString: string) => {
+      updateParams({ period: "روزانه", dates: [dateString], page: 1 });
+    },
+    [updateParams],
+  );
+
   const allColumns = useMemo(
     // Row numbers stay absolute across pages: page 2 of 50 starts at 51.
-    () => buildDepoColumns((params.page - 1) * params.pageSize),
-    [params.page, params.pageSize],
+    () =>
+      buildDepoColumns({
+        pageOffset: (params.page - 1) * params.pageSize,
+        coverage,
+        onPickDay: handlePickDay,
+        coverageLoading: showCoverage && dailyQuery.isFetching,
+      }),
+    [
+      params.page,
+      params.pageSize,
+      coverage,
+      handlePickDay,
+      showCoverage,
+      dailyQuery.isFetching,
+    ],
   );
 
   const sorting: SortState | null = params.sort
@@ -159,74 +208,105 @@ export function DepoClient({ searchParams }: DepoClientProps) {
       />
 
       {/* The table is the primary work surface: it gets the whole remaining
-          height and scrolls internally, with the cards scroll-adjacent below. */}
+          height and scrolls internally, with the cards scroll-adjacent below.
+          In multi-day modes a calendar rail sits beside it, so the range the
+          table collapses into one row can still be read day by day. */}
       <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden px-3 pb-1 pt-1">
-        <div className="flex shrink-0 items-center justify-between gap-2">
-          <p className="text-[11px] text-primary/45">
-            هر تغییر فیلتر در پایگاه داده محاسبه می‌شود؛ فقط یک صفحه از ردیف‌ها
-            در مرورگر نگه داشته می‌شود.
-          </p>
-          <DepoColumnsMenu
-            options={allColumns.map((column) => ({
-              key: column.key,
-              header:
-                typeof column.header === "string" ? column.header : column.key,
-              locked: LOCKED_COLUMNS.has(column.key),
-            }))}
-            hidden={hiddenColumns}
-            onToggle={(key) =>
-              setHiddenColumns((prev) =>
-                prev.includes(key)
-                  ? prev.filter((value) => value !== key)
-                  : [...prev, key],
-              )
-            }
-            onReset={() => setHiddenColumns([])}
-          />
-        </div>
+        <div className="flex min-h-0 flex-1 gap-2 overflow-hidden">
+          {showCoverage ? (
+            <aside className="hidden w-[268px] shrink-0 overflow-hidden rounded-xl border border-border-color/10 bg-fourth lg:flex lg:flex-col">
+              <DepoCalendarRail
+                rows={dailyQuery.data?.rows}
+                services={options?.services ?? []}
+                dates={params.dates}
+                period={params.period}
+                loading={dailyQuery.isFetching && !dailyQuery.data}
+                onPickDay={handlePickDay}
+              />
+            </aside>
+          ) : null}
 
-        <div className="min-h-0 flex-1">
-          <Table<DepoTableRow>
-            data={rows}
-            columns={columns}
-            getRowId={depoRowId}
-            sort={sorting}
-            onSortChange={handleSortChange}
-            // The server owns the ORDER BY; re-sorting one page here would
-            // silently disagree with the next page.
-            manualSorting
-            resizable
-            minColumnWidth={72}
-            // Reordering is session-scoped, like the old grid's: the order
-            // lives inside the table and survives paging because the column
-            // keys are stable. The drop index is measured against each
-            // header's visual midpoint, so it follows RTL column order.
-            reorderable
-            rowHeight={38}
-            overscan={12}
-            loading={initialLoading}
-            skeletonRows={Math.min(params.pageSize, 12)}
-            emptyState="داده‌ای برای این بازه یافت نشد"
-            labels={{
-              resizeColumn: "تغییر عرض ستون {column}",
-              reorderColumn: "جابه‌جایی ستون {column}",
-              empty: "داده‌ای برای این بازه یافت نشد",
-            }}
-            // The wrapper paints the frame; the table fills it so the header's
-            // sticky offset stays pinned to the scroll container.
-            className="h-full rounded-xl"
-          />
-        </div>
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-hidden">
+            <div className="flex shrink-0 items-center justify-between gap-2">
+              <p className="text-[11px] text-primary/45">
+                هر تغییر فیلتر در پایگاه داده محاسبه می‌شود؛ فقط یک صفحه از
+                ردیف‌ها در مرورگر نگه داشته می‌شود.
+                {showCoverage ? (
+                  <>
+                    {" "}
+                    ستون «روزهای داده» نشان می‌دهد هر فعالیت در کدام روزهای بازه
+                    داده داشته است؛ با کلیک روی یک روز، همان روز به‌صورت روزانه
+                    نمایش داده می‌شود.
+                  </>
+                ) : null}
+              </p>
+              <DepoColumnsMenu
+                options={allColumns.map((column) => ({
+                  key: column.key,
+                  header:
+                    typeof column.header === "string"
+                      ? column.header
+                      : column.key,
+                  locked: LOCKED_COLUMNS.has(column.key),
+                }))}
+                hidden={hiddenColumns}
+                onToggle={(key) =>
+                  setHiddenColumns((prev) =>
+                    prev.includes(key)
+                      ? prev.filter((value) => value !== key)
+                      : [...prev, key],
+                  )
+                }
+                onReset={() => setHiddenColumns([])}
+              />
+            </div>
 
-        <DepoPagination
-          className="shrink-0"
-          page={params.page}
-          pageSize={params.pageSize}
-          total={total}
-          loading={tableQuery.isFetching}
-          onPageChange={(page) => updateParams({ page })}
-          onPageSizeChange={(pageSize) => updateParams({ pageSize, page: 1 })}
-        />
+            <div className="min-h-0 flex-1">
+              <Table<DepoTableRow>
+                data={rows}
+                columns={columns}
+                getRowId={depoRowId}
+                sort={sorting}
+                onSortChange={handleSortChange}
+                // The server owns the ORDER BY; re-sorting one page here would
+                // silently disagree with the next page.
+                manualSorting
+                resizable
+                minColumnWidth={72}
+                // Reordering is session-scoped, like the old grid's: the order
+                // lives inside the table and survives paging because the column
+                // keys are stable. The drop index is measured against each
+                // header's visual midpoint, so it follows RTL column order.
+                reorderable
+                rowHeight={38}
+                overscan={12}
+                loading={initialLoading}
+                skeletonRows={Math.min(params.pageSize, 12)}
+                emptyState="داده‌ای برای این بازه یافت نشد"
+                labels={{
+                  resizeColumn: "تغییر عرض ستون {column}",
+                  reorderColumn: "جابه‌جایی ستون {column}",
+                  empty: "داده‌ای برای این بازه یافت نشد",
+                }}
+                // The wrapper paints the frame; the table fills it so the
+                // header's sticky offset stays pinned to the scroll container.
+                className="h-full rounded-xl"
+              />
+            </div>
+
+            <DepoPagination
+              className="shrink-0"
+              page={params.page}
+              pageSize={params.pageSize}
+              total={total}
+              loading={tableQuery.isFetching}
+              onPageChange={(page) => updateParams({ page })}
+              onPageSizeChange={(pageSize) =>
+                updateParams({ pageSize, page: 1 })
+              }
+            />
+          </div>
+        </div>
       </div>
 
       {tableQuery.isError ? (

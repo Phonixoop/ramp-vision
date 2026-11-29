@@ -179,6 +179,28 @@ export type DepoTableResponse = {
   pageSize: number;
 };
 
+/**
+ * One (service, day) cell of the selected range.
+ *
+ * `/depo/table` aggregates the whole range into one row per service/city, which
+ * is why a monthly row cannot say *which* days the service actually appeared on.
+ * This grain is what the coverage calendar reads.
+ */
+export type DepoDailyRow = {
+  ServiceName: string;
+  CityName: string;
+  BillType: string | null;
+  CaseType: string | null;
+  Start_Date: string;
+  EntryCount: number;
+  Capicity: number;
+  DepoCount: number;
+};
+
+export type DepoDailyResponse = {
+  rows: DepoDailyRow[];
+};
+
 export type DepoChartsResponse = {
   services: {
     ServiceName: string;
