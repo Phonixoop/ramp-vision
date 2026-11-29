@@ -165,7 +165,7 @@ export const PersonnelRowOptimized = React.memo<PersonnelRowOptimizedProps>(
               </div>
 
               <div className="flex min-w-0 flex-1 flex-col items-stretch gap-0.5 text-right">
-                <span className="truncate text-sm font-medium leading-5">
+                <span className="max-w-full whitespace-normal break-words text-sm font-medium leading-5">
                   {displayName}
                 </span>
               </div>

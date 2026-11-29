@@ -120,7 +120,7 @@ export const PersonnelRow = React.memo<PersonnelRowProps>(
           </div>
 
           <div className="flex min-w-0 flex-1 flex-col items-stretch gap-0.5 text-right">
-            <span className="truncate text-sm font-medium">
+            <span className="max-w-full whitespace-normal break-words text-sm font-medium">
               {getPersonnelDisplayName(
                 user.NameFamily ?? "",
                 user.CityName || user.key?.CityName,

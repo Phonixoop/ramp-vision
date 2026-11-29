@@ -196,7 +196,7 @@ export function PersonnelDetailsPanel() {
       <header className="flex flex-wrap items-start justify-between gap-3 border-b border-border-color/10 pb-3">
         <div className="min-w-0 flex-1 space-y-2">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="truncate text-sm font-semibold tracking-tight text-primary">
+            <h2 className="whitespace-normal break-words text-sm font-semibold tracking-tight text-primary">
               {displayName}
             </h2>
             {personnelCode != null || nationalCode != null ? (

@@ -330,7 +330,7 @@ export function PersonnelCalendarRail() {
           تقویم عملکرد
         </div>
         {selectedPerson ? (
-          <p className="truncate text-[11px] text-primary/50">
+          <p className="whitespace-normal break-words text-[11px] leading-4 text-primary/50">
             {String(
               selectedPerson.NameFamily ??
                 selectedPerson.key?.NameFamily ??

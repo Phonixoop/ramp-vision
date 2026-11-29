@@ -113,10 +113,7 @@ export function NumericalMetricsPanel({
   const [activeId, setActiveId] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
-  const rows = useMemo(
-    () => buildRows(items, dateLength),
-    [items, dateLength],
-  );
+  const rows = useMemo(() => buildRows(items, dateLength), [items, dateLength]);
 
   const ringRows = useMemo(
     () => rows.filter((row) => row.performance != null),
@@ -154,8 +151,8 @@ export function NumericalMetricsPanel({
       hasBudget && budget > 0
         ? Math.min(1, spent / budget)
         : totalPerformance != null
-          ? Math.min(1, Math.max(0, totalPerformance / 100))
-          : 0;
+        ? Math.min(1, Math.max(0, totalPerformance / 100))
+        : 0;
     return { spent, budget, hasBudget, usedRatio, avgPerformance };
   }, [rows, totalPerformance]);
 
@@ -163,8 +160,8 @@ export function NumericalMetricsPanel({
     totalPerformance != null && Number.isFinite(totalPerformance)
       ? formatMetricValue(totalPerformance)
       : totals.avgPerformance != null
-        ? formatMetricValue(totals.avgPerformance)
-        : null;
+      ? formatMetricValue(totals.avgPerformance)
+      : null;
 
   const overallMetric =
     performanceLabel != null
@@ -201,9 +198,7 @@ export function NumericalMetricsPanel({
     >
       <header className="flex flex-wrap items-start justify-between gap-3 border-b border-border-color/10 px-4 py-3">
         <div className="min-w-0 space-y-0.5">
-          <h3 className="text-sm font-semibold text-primary">
-            شاخص‌های عددی
-          </h3>
+          <h3 className="text-sm font-semibold text-primary">شاخص‌های عددی</h3>
           <p className="text-xs leading-relaxed text-primary/70">
             حلقه بر اساس عملکرد نسبت به شاخص استاندارد (ok-max) دوره
           </p>
@@ -219,81 +214,9 @@ export function NumericalMetricsPanel({
         ) : null}
       </header>
 
-      {/* Ring takes leftover width; شاخص list is content-sized so names never truncate. */}
-      <div className="grid items-center gap-4 p-4 lg:grid-cols-[minmax(0,1fr)_max-content]">
-        {ringData.length > 0 ? (
-          // Cap the ring box: RingChart never scales *up* past its design radii
-          // (`scale = min(1, …)`), so an unconstrained `w-full` column left a
-          // ~300px donut floating inside a ~900px empty square — reading as a
-          // blank chart. Cap it near the design size so the ring fills its box.
-          <div className="mx-auto flex w-full min-w-0 max-w-md flex-col items-center justify-center self-center">
-            <RingChart
-              data={ringData}
-              strokeWidth={ringData.length > 6 ? 6 : 10}
-              ringGap={ringData.length > 6 ? 2 : 4}
-              baseInnerRadius={RING_BASE_INNER_RADIUS}
-              padding={8}
-              hoveredIndex={hoveredIndex}
-              onHoverChange={(index) => {
-                setActiveId(
-                  index == null ? null : (ringRows[index]?.id ?? null),
-                );
-              }}
-              className="mx-auto w-full"
-            >
-              {ringData.map((item, index) => (
-                <Ring
-                  key={item.label}
-                  index={index}
-                  showGlow={false}
-                />
-              ))}
-              <RingCenter defaultLabel="عملکرد">
-                {({ isHovered, data }) => {
-                  const row = isHovered
-                    ? ringRows.find((r) => r.name === data.label)
-                    : null;
-                  const rawPct = row
-                    ? (row.performance ?? 0)
-                    : performanceLabel != null
-                      ? Number(performanceLabel)
-                      : 0;
-                  const display = Math.round(rawPct);
-                  const metric = getPerformanceMetric(rawPct);
-                  const caption = row ? row.name : "عملکرد کلی";
-
-                  return (
-                    <div className="flex max-w-full flex-col items-center gap-0.5 px-1">
-                      <span className="text-[clamp(0.5625rem,8cqw,0.625rem)] text-primary/60">
-                        عملکرد
-                      </span>
-                      <span
-                        className="text-[clamp(1.25rem,28cqw,1.75rem)] font-semibold leading-none tracking-tight tabular-nums"
-                        style={{ color: metric.color }}
-                      >
-                        <AnimatedNumber
-                          value={display}
-                          startOnView={false}
-                          format={(n) => `${Math.round(n)}%`}
-                          className="text-[clamp(1.25rem,28cqw,1.75rem)] font-semibold leading-none"
-                        />
-                      </span>
-                      <span className="line-clamp-2 max-w-full text-[clamp(0.5625rem,8cqw,0.625rem)] leading-snug text-primary/60">
-                        {caption}
-                      </span>
-                    </div>
-                  );
-                }}
-              </RingCenter>
-            </RingChart>
-          </div>
-        ) : (
-          <div className="flex min-h-[12rem] items-center justify-center text-xs text-primary/60">
-            شاخص استاندارد برای حلقه موجود نیست
-          </div>
-        )}
-
-        <div className="w-full min-w-0 space-y-3 lg:w-auto lg:min-w-max lg:max-w-none">
+      {/* Summary + indicators list first; ring chart renders below all content. */}
+      <div className="flex flex-col gap-4 p-4">
+        <div className="w-full min-w-0 space-y-3">
           <div className="space-y-2 rounded-xl border border-border-color/10 bg-third/50 p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-medium text-primary/70">
@@ -329,7 +252,13 @@ export function NumericalMetricsPanel({
                 <div
                   className="absolute inset-y-0 start-0 rounded-full"
                   style={{
-                    width: `${Math.max(2, Math.min(100, Number(performanceLabel) || totals.usedRatio * 100))}%`,
+                    width: `${Math.max(
+                      2,
+                      Math.min(
+                        100,
+                        Number(performanceLabel) || totals.usedRatio * 100,
+                      ),
+                    )}%`,
                     backgroundColor:
                       overallMetric?.color ?? "rgba(var(--primary), 0.6)",
                   }}
@@ -401,12 +330,7 @@ export function NumericalMetricsPanel({
                             بیش‌ازحد
                           </Badge>
                         ) : row.status === "at_risk" ? (
-                          <Badge
-                            size="sm"
-                            tone="warning"
-                            outline
-                            pill
-                          >
+                          <Badge size="sm" tone="warning" outline pill>
                             در خطر
                           </Badge>
                         ) : null}
@@ -462,6 +386,69 @@ export function NumericalMetricsPanel({
             </span>
           </footer>
         </div>
+
+        {/* Ring chart sits under the content; capped so it fills its box. */}
+        {ringData.length > 0 ? (
+          <div className="mx-auto flex w-full min-w-0 max-w-md flex-col items-center justify-center self-center">
+            <RingChart
+              data={ringData}
+              strokeWidth={ringData.length > 6 ? 6 : 10}
+              ringGap={ringData.length > 6 ? 2 : 4}
+              baseInnerRadius={RING_BASE_INNER_RADIUS}
+              padding={8}
+              hoveredIndex={hoveredIndex}
+              onHoverChange={(index) => {
+                setActiveId(index == null ? null : ringRows[index]?.id ?? null);
+              }}
+              className="mx-auto w-full"
+            >
+              {ringData.map((item, index) => (
+                <Ring key={item.label} index={index} showGlow={false} />
+              ))}
+              <RingCenter defaultLabel="عملکرد">
+                {({ isHovered, data }) => {
+                  const row = isHovered
+                    ? ringRows.find((r) => r.name === data.label)
+                    : null;
+                  const rawPct = row
+                    ? row.performance ?? 0
+                    : performanceLabel != null
+                    ? Number(performanceLabel)
+                    : 0;
+                  const display = Math.round(rawPct);
+                  const metric = getPerformanceMetric(rawPct);
+                  const caption = row ? row.name : "عملکرد کلی";
+
+                  return (
+                    <div className="flex max-w-full flex-col items-center gap-0.5 px-1">
+                      <span className="text-[clamp(0.5625rem,8cqw,0.625rem)] text-primary/60">
+                        عملکرد
+                      </span>
+                      <span
+                        className="text-[clamp(1.25rem,28cqw,1.75rem)] font-semibold tabular-nums leading-none tracking-tight"
+                        style={{ color: metric.color }}
+                      >
+                        <AnimatedNumber
+                          value={display}
+                          startOnView={false}
+                          format={(n) => `${Math.round(n)}%`}
+                          className="text-[clamp(1.25rem,28cqw,1.75rem)] font-semibold leading-none"
+                        />
+                      </span>
+                      <span className="line-clamp-2 max-w-full text-[clamp(0.5625rem,8cqw,0.625rem)] leading-snug text-primary/60">
+                        {caption}
+                      </span>
+                    </div>
+                  );
+                }}
+              </RingCenter>
+            </RingChart>
+          </div>
+        ) : (
+          <div className="flex min-h-[12rem] items-center justify-center text-xs text-primary/60">
+            شاخص استاندارد برای حلقه موجود نیست
+          </div>
+        )}
       </div>
     </section>
   );
