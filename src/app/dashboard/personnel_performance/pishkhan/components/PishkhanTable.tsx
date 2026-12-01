@@ -4,8 +4,6 @@ import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { api } from "~/trpc/react";
 import { toast } from "sonner";
 import moment from "jalali-moment";
-import { CSVLink } from "react-csv";
-import { DownloadCloudIcon, FileBarChart2 } from "lucide-react";
 
 import Table from "~/features/table";
 
@@ -24,8 +22,8 @@ import Gauge from "~/features/gauge";
 import H2 from "~/ui/heading/h2";
 import Button from "~/ui/buttons";
 import CalendarButton from "~/features/persian-calendar-picker/calendar-button";
-import { getMonthNamesFromJOINED_date_strings } from "~/utils/personnel-performance";
 import ThreeDotsWave from "~/ui/loadings/three-dots-wave";
+import { PishkhanExport } from "./PishkhanExport";
 import { PishkhanColumns } from "~/app/dashboard/personnel_performance/pishkhan/components/PishkhanColumns";
 
 // Helper functions to avoid ternary operators
@@ -241,98 +239,18 @@ export function PishkhanTable({ sessionData }: PishkhanTableProps) {
               <>
                 {!personnelPerformance.isLoading &&
                   personnelPerformance.data?.result?.length > 0 && (
-                    <div className="flex w-full flex-col items-center justify-center gap-5 rounded-2xl bg-secbuttn p-5 xl:flex-row">
-                      <FileBarChart2 className="stroke-accent" />
-                      <Button className="flex justify-center gap-1 rounded-3xl bg-emerald-300 text-sm font-semibold text-emerald-900">
-                        <DownloadCloudIcon />
-                        <CSVLink
-                          filename="جزئیات عملکرد پرسنل.csv"
-                          headers={columns
-                            .map((item) => ({
-                              label: item.header,
-                              key: item.accessorKey,
-                            }))
-                            .filter((f) => f.key !== "Id")}
-                          data={(toggleDistinctData === "Distincted"
+                    <PishkhanExport
+                      columns={columns}
+                      rows={{
+                        complete:
+                          toggleDistinctData === "Distincted"
                             ? distincedData
-                            : personnelPerformance?.data?.result
-                          ).map((row: any) => {
-                            let Start_Date = "";
-                            if (
-                              personnelPerformance.data?.periodType === "هفتگی"
-                            )
-                              Start_Date = getMonthNamesFromJOINED_date_strings(
-                                filters.filter.Start_Date?.join(",") || "",
-                                personnelPerformance.data.periodType,
-                              );
-
-                            if (
-                              personnelPerformance.data?.periodType === "ماهانه"
-                            )
-                              Start_Date = getMonthNamesFromJOINED_date_strings(
-                                row.Start_Date,
-                                personnelPerformance.data.periodType,
-                              );
-
-                            if (
-                              personnelPerformance.data?.periodType === "روزانه"
-                            )
-                              Start_Date =
-                                filters.filter.Start_Date?.join(",") || "";
-
-                            return {
-                              ...row,
-                              Start_Date,
-                            };
-                          })}
-                        >
-                          دانلود دیتای کامل
-                        </CSVLink>
-                      </Button>
-                      <Button className="flex justify-center gap-1 rounded-3xl bg-amber-300 text-sm font-semibold text-amber-900">
-                        <DownloadCloudIcon />
-                        <CSVLink
-                          filename="جزئیات عملکرد پرسنل (فیلتر شده).csv"
-                          headers={columns
-                            .map((item) => ({
-                              label: item.header,
-                              key: item.accessorKey,
-                            }))
-                            .filter((f) => f.key !== "Id")}
-                          data={flatRows.map((row: any) => {
-                            let Start_Date = "";
-                            if (
-                              personnelPerformance.data?.periodType === "هفتگی"
-                            )
-                              Start_Date = getMonthNamesFromJOINED_date_strings(
-                                filters.filter.Start_Date?.join(",") || "",
-                                personnelPerformance.data.periodType,
-                              );
-
-                            if (
-                              personnelPerformance.data?.periodType === "ماهانه"
-                            )
-                              Start_Date = getMonthNamesFromJOINED_date_strings(
-                                row.Start_Date,
-                                personnelPerformance.data.periodType,
-                              );
-
-                            if (
-                              personnelPerformance.data?.periodType === "روزانه"
-                            )
-                              Start_Date =
-                                filters.filter.Start_Date?.join(",") || "";
-
-                            return {
-                              ...row,
-                              Start_Date,
-                            };
-                          })}
-                        >
-                          دانلود دیتای فیلتر شده
-                        </CSVLink>
-                      </Button>
-                    </div>
+                            : (personnelPerformance?.data?.result ?? []),
+                        filtered: flatRows,
+                      }}
+                      periodType={personnelPerformance.data?.periodType}
+                      startDates={filters.filter.Start_Date}
+                    />
                   )}
               </>
             );
