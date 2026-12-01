@@ -260,15 +260,21 @@ export default function Table<TData>({
               <Loader2Icon className="h-12 w-12 animate-spin stroke-accent" />
             </div>
           )} */}
-          {!isLoading && (
-            <div className="m-auto flex w-full justify-start p-2">
-              <DebouncedInput
-                value={globalFilter ?? ""}
-                onChange={handleGlobalFilterChange}
-                label="جستجو..."
-              />
-            </div>
-          )}
+          {/*
+            The search box stays mounted while a refetch is in flight. It used
+            to be behind `!isLoading`, so every filter change removed it from
+            the document, the container got shorter, and the page scrolled up
+            under the user. A disabled field keeps the layout height identical
+            across the load.
+          */}
+          <div className="m-auto flex w-full justify-start p-2">
+            <DebouncedInput
+              value={globalFilter ?? ""}
+              onChange={handleGlobalFilterChange}
+              label="جستجو..."
+              disabled={isLoading}
+            />
+          </div>
           {isFiltering ||
             (isLoading && (
               <div className="absolute inset-0 z-10 flex items-center justify-center bg-secondary/50 backdrop-blur-sm">
@@ -523,12 +529,15 @@ function DebouncedInput({
   label = "",
   placeholder = "",
   delay = 250,
+  disabled = false,
 }: {
   value: string;
   onChange: (value: string) => void;
   label?: string;
   placeholder?: string;
   delay?: number;
+  /** Kept in the layout while a filter reload is in flight (see caller). */
+  disabled?: boolean;
 }) {
   const [inputValue, setInputValue] = useState(value);
 
@@ -548,6 +557,7 @@ function DebouncedInput({
         placeholder={placeholder}
         label={label}
         value={inputValue}
+        disabled={disabled}
         className={"bg-secondary"}
         onChange={(v) => {
           //@ts-ignore

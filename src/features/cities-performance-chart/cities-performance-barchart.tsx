@@ -1,6 +1,7 @@
 // @ts-nocheck - Disable TypeScript checking for recharts type conflicts
 import React, { Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { keepPreviousData } from "@tanstack/react-query";
 import { ResponsiveContainer } from "recharts";
 import { api } from "~/trpc/react";
 import { FilterType } from "~/context/personnel-filter.context";
@@ -53,6 +54,10 @@ function CitiesPerformanceBarChartContent({
         },
 
         refetchOnWindowFocus: false,
+        // Same reason as the depo queries: a filter change must not empty the
+        // chart. Without this the 500px plot is swapped for a short skeleton on
+        // every filter, the document shrinks, and the page scrolls up.
+        placeholderData: keepPreviousData,
       },
     );
 
@@ -132,7 +137,12 @@ function CitiesPerformanceBarChartContent({
         </div>
       ) : (
         <div className="flex w-full flex-col items-center justify-center gap-5  rounded-2xl  bg-secbuttn/50 py-5 xl:p-5">
-          <BarChartSkeletonLoading />
+          {/* Reserve the chart's own height so the loading and ready states are
+              the same size. A shorter skeleton shortened the document and made
+              the page scroll up on every filter change. */}
+          <div className="h-[500px] w-full">
+            <BarChartSkeletonLoading />
+          </div>
         </div>
       )}
 

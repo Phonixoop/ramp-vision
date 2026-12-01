@@ -541,15 +541,61 @@ export function PersianCalendarPicker({
   activeTab,
   onActiveTabChange,
 }: PersianCalendarPickerProps) {
-  const [currentDate, setCurrentDate] = useState(
-    selectedDate || moment().locale("fa"),
-  );
+  // Effective selections (plain derived values, computed before the state so the
+  // calendar can open on the month of an already picked date/month)
+  const effectiveSelectedDates =
+    selectedDates || (selectedDate ? [selectedDate] : []);
+
+  const effectiveSelectedWeeks =
+    selectedWeeks || (selectedWeek ? [selectedWeek] : []);
+
+  const effectiveSelectedMonths =
+    selectedMonths || (selectedMonth ? [selectedMonth] : []);
+
   const [activeTabState, setActiveTabState] = useState<CalendarTab>(
     activeTab || "daily",
   );
   const [showYearPicker, setShowYearPicker] = useState(false);
   const [showMonthPicker, setShowMonthPicker] = useState(false);
   const [showMonthListView, setShowMonthListView] = useState(true);
+
+  // The anchor month for a tab: the most recently picked day / week / month of
+  // that tab. Using the *start* of the period keeps a week or month that
+  // straddles a boundary in the month it was picked from. Returns undefined when
+  // the tab has nothing picked yet, i.e. "keep showing whatever month is on
+  // screen".
+  const getAnchorForTab = (tab: CalendarTab): moment.Moment | undefined => {
+    if (tab === "weekly") {
+      return effectiveSelectedWeeks.at(-1)?.start?.clone().locale("fa");
+    }
+    if (tab === "monthly") {
+      return effectiveSelectedMonths.at(-1)?.start?.clone().locale("fa");
+    }
+    return effectiveSelectedDates.at(-1)?.clone().locale("fa");
+  };
+
+  const getAnchorDate = (): moment.Moment =>
+    getAnchorForTab(activeTabState) ?? moment().locale("fa");
+
+  // The month the calendar opens on — anchored to the picked dates instead of
+  // always defaulting to today's month.
+  const [currentDate, setCurrentDate] = useState(getAnchorDate);
+
+  // Re-centre the calendar when the user switches tab, so each tab opens on the
+  // month of its own picked dates instead of wherever the previous tab left off.
+  // Navigating months or adding/removing dates must never move the view, so this
+  // is the only reactive re-centring (mount-time anchoring is handled by useState).
+  const prevTabRef = React.useRef(activeTabState);
+  React.useEffect(() => {
+    const tabChanged = prevTabRef.current !== activeTabState;
+    prevTabRef.current = activeTabState;
+
+    const anchor = getAnchorForTab(activeTabState);
+    if (tabChanged && anchor) {
+      setCurrentDate(anchor);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTabState]);
 
   // Update internal state when external activeTab prop changes
   React.useEffect(() => {
@@ -565,18 +611,6 @@ export function PersianCalendarPicker({
       onActiveTabChange(tab);
     }
   };
-
-  // Get the effective selected dates (use selectedDates if provided, otherwise convert selectedDate to array)
-  const effectiveSelectedDates =
-    selectedDates || (selectedDate ? [selectedDate] : []);
-
-  // Get the effective selected weeks
-  const effectiveSelectedWeeks =
-    selectedWeeks || (selectedWeek ? [selectedWeek] : []);
-
-  // Get the effective selected months
-  const effectiveSelectedMonths =
-    selectedMonths || (selectedMonth ? [selectedMonth] : []);
 
   // Get calendar days for current month
   const getCalendarDays = (date: moment.Moment) => {
@@ -824,7 +858,10 @@ export function PersianCalendarPicker({
   };
 
   const isCurrentMonth = (date: moment.Moment) => {
-    return date.jMonth() === currentDate.jMonth();
+    return (
+      date.jMonth() === currentDate.jMonth() &&
+      date.jYear() === currentDate.jYear()
+    );
   };
 
   const isWeekend = (date: moment.Moment) => {

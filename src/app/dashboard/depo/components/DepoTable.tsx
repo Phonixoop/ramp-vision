@@ -1,6 +1,7 @@
 "use client";
 
 import { useDeferredValue, useEffect, useMemo, useRef } from "react";
+import { keepPreviousData } from "@tanstack/react-query";
 import { api } from "~/trpc/react";
 import moment from "jalali-moment";
 
@@ -29,14 +30,30 @@ export function DepoTable({ sessionData }: DepoTableProps) {
 
   const deferredFilter = useDeferredValue(filters);
 
+  /**
+   * `placeholderData: keepPreviousData` is what stops the page from jumping.
+   *
+   * Every filter change is a *new* query key, so without it `data` drops to
+   * `undefined` for the whole round-trip: the table re-renders empty, the
+   * summary swaps every chart for a short skeleton, and the export bar
+   * unmounts. The document loses hundreds of pixels of height, the browser
+   * clamps `window.scrollY` to the new maximum, and the viewport lands
+   * somewhere the user never scrolled to.
+   *
+   * Keeping the previous page on screen means `isLoading` is only ever true
+   * for the very first load, so layout height is stable while the request is
+   * in flight and the scroll position survives.
+   */
   const depo = api.depo.getAll.useQuery(deferredFilter, {
     enabled: sessionData?.user !== undefined && !initialFilters.isLoading,
     refetchOnWindowFocus: false,
+    placeholderData: keepPreviousData,
   });
 
   const depoEstimate = api.depo.getDepoEstimate.useQuery(deferredFilter, {
     enabled: sessionData?.user !== undefined && !initialFilters.isLoading,
     refetchOnWindowFocus: false,
+    placeholderData: keepPreviousData,
   });
 
   useEffect(() => {
