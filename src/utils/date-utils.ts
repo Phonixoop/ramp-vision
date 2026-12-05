@@ -1,5 +1,54 @@
 import moment from "jalali-moment";
 
+/**
+ * Persian month names, indexed by `jMonth()` (۰ = فروردین).
+ *
+ * Kept as a literal rather than `moment().locale("fa").month(n).format("MMMM")`
+ * for dates: that path builds a *Gregorian* timestamp internally and drifts for
+ * day-of-month values past the shorter target month, so it is safe for labels
+ * but not for formatting a concrete date.
+ */
+export const MONTH_NAMES_FA = [
+  "فروردین",
+  "اردیبهشت",
+  "خرداد",
+  "تیر",
+  "مرداد",
+  "شهریور",
+  "مهر",
+  "آبان",
+  "آذر",
+  "دی",
+  "بهمن",
+  "اسفند",
+] as const;
+
+const PERSIAN_DIGITS = ["۰", "۱", "۲", "۳", "۴", "۵", "۶", "۷", "۸", "۹"] as const;
+
+/** `1405/09/14` → `۱۴۰۵/۰۹/۱۴`. */
+export function toPersianDigits(value: string): string {
+  return value.replace(/[0-9]/g, (digit) => PERSIAN_DIGITS[Number(digit)] ?? digit);
+}
+
+/**
+ * `1405/09/14` → `۱۴ آذر ۱۴۰۵`.
+ *
+ * Used to show *which* day a row's numbers actually came from, so it must never
+ * silently degrade into something that looks like a valid date: invalid input
+ * comes back unchanged and the caller falls back on the raw string.
+ */
+export function formatJalaliDateFa(value: string | null | undefined): string {
+  const parts = (value ?? "").trim().split("/");
+  if (parts.length !== 3) return value ?? "";
+
+  const [year, month, day] = parts;
+  const monthIndex = Number(month) - 1;
+  const name = MONTH_NAMES_FA[monthIndex];
+  if (!year || !name || !day) return value ?? "";
+
+  return `${toPersianDigits(String(Number(day)))} ${name} ${toPersianDigits(year)}`;
+}
+
 export function calculateDepoCompleteTime(value) {
   if (value.DepoCount == 0) return 0;
   if (value.Capicity - value.EntryCount == 0) return value.DepoCount;

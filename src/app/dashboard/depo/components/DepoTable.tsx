@@ -4,6 +4,7 @@ import { useDeferredValue, useEffect, useMemo, useRef } from "react";
 import { keepPreviousData } from "@tanstack/react-query";
 import { api } from "~/trpc/react";
 import moment from "jalali-moment";
+import { InfoIcon } from "lucide-react";
 
 import Table from "~/features/table";
 import { DepoTableProps } from "../types";
@@ -12,6 +13,7 @@ import { DepoColumns } from "./DepoColumns";
 import { DepoFilters } from "./DepoFilters";
 import { DepoSummary } from "./DepoSummary";
 import { DepoExport } from "./DepoExport";
+import { formatJalaliDateFa } from "~/utils/date-utils";
 import { CitiesPerformanceBarChart } from "~/features/cities-performance-chart/cities-performance-barchart";
 import { FilterType as PersonnelFilterType } from "~/context/personnel-filter.context";
 import { TableDataProvider } from "~/context/table-data.context";
@@ -55,6 +57,11 @@ export function DepoTable({ sessionData }: DepoTableProps) {
     refetchOnWindowFocus: false,
     placeholderData: keepPreviousData,
   });
+
+  /** Monthly view is showing another month's last day instead of the selection. */
+  const isSnapshotFallback =
+    deferredFilter.periodType === "ماهانه" &&
+    Boolean(depo.data?.snapshotOutsideSelection);
 
   useEffect(() => {
     if (initialFilters.data?.Cities && !hasSetInitialCities.current) {
@@ -104,6 +111,33 @@ export function DepoTable({ sessionData }: DepoTableProps) {
           </p>
         </header>
 
+        {/*
+          The monthly view falls back to the newest day in the table when the
+          selected month has not loaded yet, so the rows are real but belong to
+          another month. Say so once, above the grid, instead of letting every
+          row read as if the selected month had data.
+        */}
+        {isSnapshotFallback ? (
+          <div
+            role="status"
+            className="flex w-full items-start gap-2 rounded-xl border border-amber-400/25 bg-amber-400/5 px-3 py-2 text-start text-xs leading-5 text-primary/70"
+          >
+            <InfoIcon className="mt-0.5 size-4 shrink-0 text-amber-500" />
+            <p>
+              <span className="font-medium text-primary">
+                برای این ماه داده‌ای بارگذاری نشده است.
+              </span>{" "}
+              اعداد جدول از{" "}
+              <span className="font-medium tabular-nums text-primary">
+                {formatJalaliDateFa(depo.data?.snapshotDate ?? "")}
+              </span>{" "}
+              (آخرین روز موجود در دیتابیس) آمده‌اند و به ماه انتخاب‌شده تعلق
+              ندارند. ستون «بازه گزارش» نیز برای هر ردیف همان تاریخ را نشان
+              می‌دهد.
+            </p>
+          </div>
+        ) : null}
+
         <div className="relative flex w-full items-center justify-center rounded-lg py-5 text-center">
           <Table
             isLoading={depo.isLoading}
@@ -122,6 +156,8 @@ export function DepoTable({ sessionData }: DepoTableProps) {
                 data={depo.data?.result ?? []}
                 isLoading={depo.isLoading}
                 flatRows={flatRows}
+                snapshotDate={depo.data?.snapshotDate ?? null}
+                snapshotIsFallback={depo.data?.snapshotOutsideSelection ?? false}
               />
             )}
             renderChild={(flatRows) => (

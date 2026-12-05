@@ -1,7 +1,10 @@
 "use client";
 
 import { arrIncludeExcat, commify } from "~/utils/util";
-import { calculateDepoCompleteTime } from "~/utils/date-utils";
+import {
+  calculateDepoCompleteTime,
+  formatJalaliDateFa,
+} from "~/utils/date-utils";
 import { DepoData } from "../types";
 import { CityNameFilter } from "~/app/dashboard/depo/components/filter-components/cityName";
 import { ServiceNameFilter } from "~/app/dashboard/depo/components/filter-components/serviceName";
@@ -143,6 +146,48 @@ export function DepoColumns({
       header: "بازه گزارش",
       accessorKey: "Start_Date",
       filterFn: "arrIncludesSome",
+      /**
+       * Monthly rows are labelled with the month the user *picked*, but the router
+       * falls back to the newest day in the table when that month has no data of
+       * its own (`COALESCE(..., MAX(Start_Date))` in `depo.getAll`). The numbers
+       * are real — they just belong to a different month — so the column has to
+       * say which day they came from instead of repeating the selection.
+       */
+      cell: ({ row }) => {
+        if (reportPeriod !== "ماهانه") {
+          return <span className="tabular-nums">{row.original.Start_Date}</span>;
+        }
+
+        const snapshotDate: string | null = depo?.data?.snapshotDate ?? null;
+        const isFallback: boolean = depo?.data?.snapshotOutsideSelection ?? false;
+
+        // The selected month did load: the month name is accurate on its own, so
+        // leave it plain. (The anchor day is the 2nd of the *next* month for a
+        // closed month, so spelling it out here would read as the wrong month.)
+        if (!isFallback) {
+          return <span>{row.original.Start_Date}</span>;
+        }
+
+        // Selected month has no data: lead with the day that does.
+        const actualDate = formatJalaliDateFa(snapshotDate);
+        return (
+          <span
+            className="flex flex-col items-start leading-4"
+            title={`«${row.original.Start_Date}» داده‌ای ندارد؛ اعداد این ردیف از ${actualDate} است`}
+          >
+            <span className="flex items-center gap-1 tabular-nums text-primary">
+              <span
+                className="size-1.5 shrink-0 rounded-full bg-amber-400"
+                aria-hidden
+              />
+              {actualDate}
+            </span>
+            <span className="text-[10px] text-amber-500/90">
+              به‌جای {row.original.Start_Date} (بدون داده)
+            </span>
+          </span>
+        );
+      },
     },
   ];
 }

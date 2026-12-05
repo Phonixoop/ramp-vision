@@ -71,6 +71,10 @@ export const depoRouter = createTRPCRouter({
 
         let dbName = preName;
         let whereClause = "";
+        /** Set only in monthly mode: the day the DepoCount snapshot came from. */
+        let snapshotDate: string | null = null;
+        /** Monthly only: true when that day is the global `MAX` fallback. */
+        let snapshotIsFallback = false;
 
         if (input.periodType === "روزانه") {
           const dates = filter.Start_Date;
@@ -189,6 +193,25 @@ export const depoRouter = createTRPCRouter({
           const lastDateMonth = lastDate.split("/")[1];
           const datesMonths = dates.map((date) => date.split("/")[1]);
 
+          /**
+           * The day the `DepoCount` snapshot was taken from.
+           *
+           * `DepoCount` is a point-in-time measure, so its row must be inside the
+           * scanned set for `SUM(CASE WHEN Start_Date = lastDate …)` to see it.
+           * That is why the anchor day is added to the WHERE below whenever it is
+           * not already part of the selected months — unchanged v1 behaviour.
+           */
+          snapshotDate = lastDate;
+
+          /**
+           * Whether that anchor is the `COALESCE` fallback rather than the real
+           * 2nd-of-next-month anchor. Only the fallback means "the selected month
+           * has no data of its own", which is what the client must surface; a
+           * completed month also points at a date in the following month and must
+           * *not* be flagged.
+           */
+          snapshotIsFallback = lastDate !== secondDayOfNextMonth;
+
           const likeConditionsGeneral = [
             ...dates,
             ...(datesMonths.includes(lastDateMonth) ? [] : [lastDate]),
@@ -294,6 +317,17 @@ export const depoRouter = createTRPCRouter({
 
         return {
           periodType: input.periodType,
+          /**
+           * The day the `DepoCount` snapshot was taken from, and whether it sits
+           * outside the selected month.
+           *
+           * Monthly rows are labelled with the month the user *picked*, but the
+           * router falls back to the newest day in the table when that month has
+           * not loaded yet — so the label alone would claim data the selected
+           * month does not have. The client shows this real date instead.
+           */
+          snapshotDate: snapshotDate ?? null,
+          snapshotOutsideSelection: snapshotIsFallback,
           result:
             finalResult.map((cf) => {
               return {

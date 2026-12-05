@@ -17,6 +17,7 @@
 import { cn } from "~/lib/utils";
 import type { TableColumn } from "~/components/motion/table";
 import type { DepoTableRow } from "~/server/ramp-performance/params";
+import { formatJalaliDateFa, MONTH_NAMES_FA, toPersianDigits } from "~/utils/date-utils";
 import {
   DepoCoverageCalendar,
   coverageKey,
@@ -46,6 +47,47 @@ function statusLabel(value: number): { label: string; tone: string } {
   return { label: "دپو در حال کاهش است", tone: "text-emerald-400" };
 }
 
+/**
+ * `بازه گزارش` — the actual date a row's numbers belong to.
+ *
+ * Every row carries `Start_Date` as a concrete day (`getDepoTable` sets it to
+ * the snapshot day in monthly mode), so this column never invents a label: it
+ * shows the real day and, for a month/week selection, says which month that day
+ * belongs to. That is what prevents a monthly view from reading as "this month
+ * has data" when the snapshot actually came from the last loaded day.
+ */
+function ReportPeriodCell({
+  date,
+  period,
+}: {
+  date: string | null | undefined;
+  period: "روزانه" | "هفتگی" | "ماهانه";
+}) {
+  if (!date) return <span className="text-primary/30">—</span>;
+
+  const formatted = formatJalaliDateFa(date);
+  if (period === "روزانه") {
+    return <span className="tabular-nums text-primary/80">{formatted}</span>;
+  }
+
+  const [year, month] = date.split("/");
+  const monthName = MONTH_NAMES_FA[Number(month) - 1];
+  const monthLabel =
+    monthName && year ? `${monthName} ${toPersianDigits(year)}` : null;
+
+  return (
+    <span className="flex flex-col items-start leading-4">
+      <span className="tabular-nums text-primary/80">{formatted}</span>
+      {monthLabel ? (
+        <span className="text-[10px] text-primary/40">
+          {period === "هفتگی" ? "هفته در " : "ماه "}
+          {monthLabel}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
 /** Columns whose header may be clicked; the rest render as plain headers. */
 export type DepoColumnKey =
   | "rowNumber"
@@ -54,6 +96,7 @@ export type DepoColumnKey =
   | "ServiceDays"
   | "BillType"
   | "CaseType"
+  | "ReportPeriod"
   | "DepoCount"
   | "EntryCount"
   | "Capicity"
@@ -76,6 +119,12 @@ export type BuildDepoColumnsOptions = {
   onPickDay?: (dateString: string) => void;
   /** Daily rows still in flight, so cells can pulse instead of reading "—". */
   coverageLoading?: boolean;
+  /**
+   * Selected period. A monthly row aggregates a whole month but its
+   * `Start_Date` is the *anchor day* the snapshot came from, so the report
+   * column shows both and never claims a bare month name.
+   */
+  period?: "روزانه" | "هفتگی" | "ماهانه";
 };
 
 export function buildDepoColumns({
@@ -83,6 +132,7 @@ export function buildDepoColumns({
   coverage,
   onPickDay,
   coverageLoading = false,
+  period = "روزانه",
 }: BuildDepoColumnsOptions = {}): DepoColumn[] {
   const number = (value: number) => (
     <span className="tabular-nums">{num.format(value)}</span>
@@ -156,6 +206,15 @@ export function buildDepoColumns({
       header: "نوع پرونده",
       width: "160px",
       sortable: true,
+    },
+    {
+      key: "ReportPeriod",
+      header: "بازه گزارش",
+      width: "140px",
+      // The server sorts on aggregated row columns only; this key is derived.
+      cell: (row) => (
+        <ReportPeriodCell date={row.Start_Date} period={period} />
+      ),
     },
     {
       key: "DepoCount",

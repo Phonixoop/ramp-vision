@@ -14,7 +14,10 @@
 import { useMemo } from "react";
 
 import { ExportActionBar } from "~/features/export-dialog";
-import { calculateDepoCompleteTime } from "~/utils/date-utils";
+import {
+  calculateDepoCompleteTime,
+  formatJalaliDateFa,
+} from "~/utils/date-utils";
 import type { CustomColumnDef } from "~/types/table";
 
 interface DepoExportProps {
@@ -22,19 +25,35 @@ interface DepoExportProps {
   data: any[];
   isLoading: boolean;
   flatRows?: any[];
+  /**
+   * Monthly only: the day the snapshot numbers came from, and whether it fell
+   * back to another month. Exported `Start_Date` is replaced with that real date
+   * so a downloaded sheet never claims a month the source has no data for.
+   */
+  snapshotDate?: string | null;
+  snapshotIsFallback?: boolean;
 }
 
 const DEFAULT_EXCLUDED_KEYS = ["CaseType"];
 
-function withDepoDerivedColumns(row: any) {
+function withDepoDerivedColumns(
+  row: any,
+  snapshotDate?: string | null,
+  snapshotIsFallback?: boolean,
+) {
   const depo: number = calculateDepoCompleteTime(row);
 
   let depoStatus = "دپو در حال کاهش است";
   if (depo < 0) depoStatus = "دپو در حال افزایش است";
   else if (depo === 0) depoStatus = "دپو صفر است";
 
+  const startDate =
+    snapshotIsFallback && snapshotDate
+      ? `${formatJalaliDateFa(snapshotDate)} (به‌جای ${row.Start_Date} بدون داده)`
+      : row.Start_Date;
   return {
     ...row,
+    Start_Date: startDate,
     MyDepoCompletionTime: depo.toFixed(2),
     DepoStatus: depoStatus,
   };
@@ -45,10 +64,18 @@ export function DepoExport({
   data,
   isLoading,
   flatRows = [],
+  snapshotDate,
+  snapshotIsFallback,
 }: DepoExportProps) {
   const rows = useMemo(
     () => ({ complete: data ?? [], filtered: flatRows }),
     [data, flatRows],
+  );
+
+  const mapRow = useMemo(
+    () => (row: any) =>
+      withDepoDerivedColumns(row, snapshotDate, snapshotIsFallback),
+    [snapshotDate, snapshotIsFallback],
   );
 
   if (isLoading || !data?.length) return null;
@@ -60,7 +87,7 @@ export function DepoExport({
       fileBaseName="جزئیات عملکرد شعب"
       sheetName="عملکرد شعب"
       defaultExcludedKeys={DEFAULT_EXCLUDED_KEYS}
-      mapRow={withDepoDerivedColumns}
+      mapRow={mapRow}
     />
   );
 }

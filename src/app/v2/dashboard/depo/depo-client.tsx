@@ -140,10 +140,12 @@ export function DepoClient({ searchParams }: DepoClientProps) {
         coverage,
         onPickDay: handlePickDay,
         coverageLoading: showCoverage && dailyQuery.isFetching,
+        period: params.period,
       }),
     [
       params.page,
       params.pageSize,
+      params.period,
       coverage,
       handlePickDay,
       showCoverage,
