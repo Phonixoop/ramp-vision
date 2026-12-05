@@ -8,7 +8,7 @@
   "scripts": {
     "build": "next build",
     "db:push": "prisma db push",
-    "dev": "next dev",
+    "dev": "node scripts/dev-launch.mjs",
     "postinstall": "prisma generate",
     "lint": "eslint .",
     "start": "next start"

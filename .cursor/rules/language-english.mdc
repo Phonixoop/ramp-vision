@@ -1,0 +1,47 @@
+---
+description: Always communicate in English — chat replies, code comments, docs, and commits
+alwaysApply: true
+---
+
+# Language: English
+
+Write in English everywhere, always. No exceptions unless the user explicitly asks
+for another language in that specific message.
+
+## Applies to
+
+- Chat replies and explanations — including when the user writes in Persian. Reply
+  in English; do not mirror the question's language.
+- Code comments, JSDoc, and identifiers.
+- Commit messages, PR descriptions, and issue write-ups.
+- Documentation: `README`, `*.md`, `env.example` comments.
+- Log messages, error strings, and console output written by us.
+- Test names and `describe`/`it` blocks.
+
+## Does NOT apply to
+
+- **Existing Persian user-facing strings.** This app's UI is Persian (`fa`, RTL),
+  and labels like `"بازه گزارش"` are product copy, not prose. Never translate them
+  as a side effect of this rule.
+- **New UI copy.** When a feature needs a user-visible label, Persian is correct
+  because that is the product's language. This rule governs how we *talk about*
+  the code, not what the end user reads.
+- Third-party strings, DB column values, and API payloads that carry Persian data.
+
+## Examples
+
+```ts
+// ✅ English comment, Persian product label
+// Falls back to the latest snapshot when the month has no rows.
+const label = "بازه گزارش";
+
+// ❌ Persian comment
+// وقتی ماه داده ندارد، آخرین اسنپ‌شات را نشان می‌دهد
+const label = "بازه گزارش";
+
+// ❌ Persian label translated away — breaks the UI
+const label = "Report period";
+```
+
+When quoting a Persian identifier or label in English prose, inline it as-is:
+`the "بازه گزارش" column`.
