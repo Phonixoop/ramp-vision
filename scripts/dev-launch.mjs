@@ -200,21 +200,24 @@ function killTree() {
 }
 
 let shuttingDown = false;
-for (const signal of ["SIGINT", "SIGTERM"]) {
-  process.on(signal, () => {
-    if (shuttingDown) {
-      killTree();
-      process.exit(130);
-    }
-    shuttingDown = true;
-    // Ask politely first so Next can release the port itself.
-    child.kill(signal);
-    setTimeout(() => {
-      killTree();
-      process.exit(130);
-    }, 3000).unref();
-  });
+
+function onSignal() {
+  if (shuttingDown) {
+    killTree();
+    process.exit(130);
+  }
+  shuttingDown = true;
+  // Ask politely first so Next can release the port itself, then force the tree
+  // if it is still holding the port.
+  child.kill();
+  setTimeout(() => {
+    killTree();
+    process.exit(130);
+  }, 3000).unref();
 }
+
+process.on("SIGINT", onSignal);
+process.on("SIGTERM", onSignal);
 
 child.on("exit", (code, signal) => {
   // Propagate the child's status so `npm run dev` reports failures honestly.

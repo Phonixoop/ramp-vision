@@ -93,6 +93,10 @@ export const depoRouter = createTRPCRouter({
              depos.CityName,
              depos.BillType,
              depos.CaseType,
+             -- Required by the "بازه گزارش" column. The query groups by
+             -- Start_Date, so it is available; without selecting it the daily
+             -- view had no date to show and rendered an empty cell.
+             Start_Date,
            
              SUM(CASE 
                WHEN Start_Date IN (${dateList}) THEN depos.EntryCount 
@@ -204,13 +208,28 @@ export const depoRouter = createTRPCRouter({
           snapshotDate = lastDate;
 
           /**
-           * Whether that anchor is the `COALESCE` fallback rather than the real
-           * 2nd-of-next-month anchor. Only the fallback means "the selected month
-           * has no data of its own", which is what the client must surface; a
-           * completed month also points at a date in the following month and must
-           * *not* be flagged.
+           * Whether the numbers on screen come from a day outside the selection.
+           *
+           * Three situations reach here, and only the third is a fallback:
+           *
+           *   1. A completed month: the anchor exists, so `lastDate` *is* the 2nd
+           *      of the next month. A different month, but the selection has full
+           *      data — not a fallback.
+           *   2. The newest, still-loading month: the anchor does not exist yet, so
+           *      `COALESCE` falls back to the global `MAX`, which is a day *inside*
+           *      the selected month. Real data for the selection — not a fallback,
+           *      even though `lastDate` differs from the anchor.
+           *   3. A month with no rows at all: the anchor is missing *and* the global
+           *      `MAX` sits in some other month. That is the only case where the
+           *      selected month genuinely has nothing and the client must say so.
+           *
+           * So both conditions are required: the anchor was absent (`lastDate`
+           * differs from it) *and* the snapshot month is not one of the selected
+           * months.
            */
-          snapshotIsFallback = lastDate !== secondDayOfNextMonth;
+          snapshotIsFallback =
+            lastDate !== secondDayOfNextMonth &&
+            !datesMonths.includes(lastDateMonth);
 
           const likeConditionsGeneral = [
             ...dates,
