@@ -1,11 +1,14 @@
 #!/usr/bin/env node
 /**
- * `npm run dev`, with an explicit choice of env file.
+ * `npm run dev`, with the env file chosen by `.env`'s `NODE_ENV`.
  *
- *   npm run dev                        # .env.local (default)
- *   npm run dev .env                   # .env
- *   npm run dev .env.staging -- --port 3999
- *   ENV_FILE=.env.prod npm run dev     # env var fallback
+ *   npm run dev                        # .env.<branch>.local, or .env.<branch>.prod
+ *   npm run dev .env.staging -- --port 3999   # one specific file, no selector
+ *
+ * Selection, precedence and the `NODE_ENV` translation live in `env-file.mjs`
+ * and are shared with `run-with-env.mjs` (`npm run build` / `npm start` /
+ * `npm run db:push`). This file adds the dev-server plumbing: argument parsing
+ * and Windows-safe shutdown.
  *
  * ## The precedence trap this exists to solve
  *
@@ -18,17 +21,9 @@
  * absent from `process.env`, so seeded values stick and win. Verified, not
  * assumed: see the probe in the commit description / verification notes.
  *
- * ## Why `process.loadEnvFile` and not `dotenv`
- *
- * This repo has no `dotenv` dependency (checked: not in `node_modules`, not
- * nested, not bundled), and the constraints forbid adding one. Node 22 is already
- * pinned in `engines` and ships `process.loadEnvFile()`, which parses dotenv
- * syntax with the same semantics and zero new dependencies.
- *
- * Note it must seed *this* process rather than be passed as `--env-file` to the
- * child: `next dev` forwards `execArgv` into `NODE_OPTIONS` for its worker, and
- * node rejects `--env-file` there, so the server never boots. See the comment at
- * the call site.
+ * Note the seed must happen in *this* process rather than via `--env-file` on
+ * the child: `next dev` forwards `execArgv` into `NODE_OPTIONS` for its worker,
+ * and node rejects `--env-file` there, so the server never boots.
  *
  * ## Why not `VAR=x next dev` or `VAR=x node ...`
  *
@@ -37,13 +32,12 @@
  * without a shell.
  */
 import { spawn } from "node:child_process";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
+import { BASE_ENV_FILE, loadAppEnv, root } from "./env-file.mjs";
 
 const require = createRequire(import.meta.url);
-const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 const RED = "\u001b[31m";
 const YELLOW = "\u001b[33m";
@@ -60,15 +54,17 @@ const RESET = "\u001b[0m";
 const FLAGS_WITH_VALUES = new Set(["-p", "--port", "-H", "--hostname"]);
 
 /**
- * Pick the env file, in the documented order:
- *   1. first CLI argument, if it looks like an env file (starts with `.env`)
- *   2. `process.env.ENV_FILE`
- *   3. `.env.local`
+ * Pick the env *pointer* file and the args to forward to the server.
  *
- * Returns the file *name* (not a path) plus the args to forward to the server.
+ *   1. first CLI argument, if it looks like an env file (starts with `.env`)
+ *   2. `.env`, whose NODE_ENV picks `.env.<branch>.local` / `.env.<branch>.prod`
+ *
+ * `ENV_FILE` is deliberately not read here: docker-scripts exports it for
+ * compose's `env_file:`, and inheriting that in a dev shell would silently
+ * bypass the branch selector. Use the CLI argument to override.
  */
 function resolveSelection(argv) {
-  const [first, second] = argv;
+  const [first] = argv;
 
   if (first !== undefined && first.startsWith(".env")) {
     return { file: first, rest: argv.slice(1) };
@@ -76,35 +72,19 @@ function resolveSelection(argv) {
 
   // `-p 3999` / `--port 3999`: keep the value with the flag.
   if (first !== undefined && FLAGS_WITH_VALUES.has(first)) {
-    return { file: fromEnvVar(), rest: argv };
+    return { file: BASE_ENV_FILE, rest: argv };
   }
 
   if (first !== undefined && !first.startsWith("-")) {
-    // A bare word that is not an env file: almost always a typo for one. Treat it
-    // as the selection so it fails loudly below, instead of silently defaulting.
+    // A bare word that is not an existing file: almost always a typo for an env
+    // filename. Treat it as the selection so it fails loudly instead of
+    // silently defaulting.
     if (!existsSync(join(root, first))) {
       return { file: first, rest: argv.slice(1) };
     }
   }
 
-  return { file: fromEnvVar(), rest: argv };
-}
-
-function fromEnvVar() {
-  const fromEnv = process.env.ENV_FILE?.trim();
-  return fromEnv ? fromEnv : ".env.local";
-}
-
-/** Every `.env*` file actually in the project root, for the error message. */
-function availableEnvFiles() {
-  try {
-    return readdirSync(root)
-      .filter((name) => name.startsWith(".env"))
-      .filter((name) => !name.endsWith(".example"))
-      .sort();
-  } catch {
-    return [];
-  }
+  return { file: BASE_ENV_FILE, rest: argv };
 }
 
 function fail(message) {
@@ -113,46 +93,32 @@ function fail(message) {
 }
 
 const { file, rest } = resolveSelection(process.argv.slice(2));
-const envPath = join(root, file);
-
-if (!existsSync(envPath)) {
-  const available = availableEnvFiles();
-  const list = available.length
-    ? available.map((name) => `        ${name}`).join("\n")
-    : "        (none found)";
-  fail(
-    `env file ${BOLD}${file}${RESET} not found.\n\n` +
-      `      Available in ${root}:\n${list}\n\n` +
-      `      Use the default with:  npm run dev\n` +
-      `      Or name one:           npm run dev .env`,
-  );
-}
 
 /**
- * Seed `process.env` from the chosen file, then start Next with a *plain* argv.
+ * Seed `process.env` from the selected file, then start Next with a *plain* argv.
  *
- * `process.loadEnvFile` parses dotenv syntax (`#` comments, quotes, escapes) into
- * the current process. This matters: passing `--env-file` to the spawned process
- * does NOT work here, because `next dev` re-spawns its server with
- * `process.execArgv` folded into `NODE_OPTIONS`, where node rejects
- * `--env-file` ("--env-file= is not allowed in NODE_OPTIONS") and the server
- * never starts. Seeding the parent's env avoids that entirely.
+ * `loadAppEnv` reads the pointer, resolves `.env.<branch>.<local|prod>`, and
+ * removes the selector from `process.env` so Next keeps a standard NODE_ENV. The
+ * selected file is authoritative over `.env.local` because Next's loader only
+ * writes keys that are absent — see the section in `env-file.mjs`.
  *
- * Keys already present in `process.env` are left alone, matching dotenv. That is
- * what makes the chosen file authoritative over `.env.local`: Next's loader only
- * writes a key when it is absent, so the seeded value is the one that survives.
- *
- * The log line below prints the filename only. No value is ever logged.
+ * The log line below prints filenames only. No value is ever logged.
  */
+let selection;
 try {
-  process.loadEnvFile(envPath);
+  selection = loadAppEnv({ file });
 } catch (error) {
-  fail(`could not read ${BOLD}${file}${RESET}: ${error.message}`);
+  fail(error.message);
 }
 
 const nextBin = require.resolve("next/dist/bin/next");
 
-console.log(`\n  ${BOLD}env${RESET} ${DIM}${file}${RESET}`);
+if (selection.loaded) {
+  const mode = selection.mode ? ` ${DIM}(${selection.mode}:${selection.branch})${RESET}` : "";
+  console.log(`\n  ${BOLD}env${RESET} ${DIM}${selection.loaded}${RESET}${mode}`);
+} else {
+  console.log(`\n  ${BOLD}env${RESET} ${DIM}(none — using the process environment)${RESET}`);
+}
 console.log(`  ${DIM}node ${process.version} · next dev${rest.length ? ` ${rest.join(" ")}` : ""}${RESET}\n`);
 
 const child = spawn(process.execPath, [nextBin, "dev", ...rest], {

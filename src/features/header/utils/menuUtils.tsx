@@ -127,6 +127,14 @@ export const MENU: MenuItem[] = [
         skeletonPreview: PersonnelSkeleton,
       },
       {
+        id: "sync-users",
+        value: "کاربران همگام",
+        link: "/dashboard/sync-users",
+        icon: ClipboardListIcon,
+        category: "پرسنل",
+        skeletonPreview: SyncUsersSkeleton,
+      },
+      {
         id: "bi-reports",
         value: "گزارشات BI",
         link: "/dashboard/bi",
@@ -301,6 +309,25 @@ function PersonnelSkeleton() {
           <span className="h-4 w-4 rounded-full bg-primary/20 group-hover:bg-secondary/20" />
           <span className="h-3 w-24 rounded-md bg-primary/10 group-hover:bg-secondary/10" />
           <span className="h-3 w-16 rounded-md bg-primary/10 group-hover:bg-secondary/10" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * Users-sync preview: a name/role pair per row plus a right-aligned clock chip,
+ * mirroring the merged HRS + Contract grid (name · role · hours).
+ */
+function SyncUsersSkeleton() {
+  return (
+    <div className="flex h-[80px] w-full flex-col items-center justify-center gap-1 rounded-lg bg-accent bg-secondary/50 p-2 group-hover:bg-primary/10">
+      {Array.from({ length: 3 }).map((_, index) => (
+        <div key={index} className="flex h-5 w-full items-center gap-2">
+          <span className="h-4 w-4 rounded-full bg-primary/20 group-hover:bg-secondary/20" />
+          <span className="h-3 w-20 rounded-md bg-primary/10 group-hover:bg-secondary/10" />
+          <span className="h-3 w-12 rounded-md bg-primary/10 group-hover:bg-secondary/10" />
+          <span className="ms-auto h-3 w-10 rounded-md bg-primary/20 group-hover:bg-secondary/20" />
         </div>
       ))}
     </div>

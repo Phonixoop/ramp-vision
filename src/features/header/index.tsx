@@ -10,8 +10,14 @@ export default function Header() {
   const session = useSession();
   const pathname = usePathname() ?? "";
 
-  // Linear / dashboard2 chrome owns chrome on /v2 routes.
-  if (pathname.startsWith("/v2")) {
+  // Linear / dashboard2 chrome owns chrome on /v2 routes, and the
+  // /dashboard/sync-users sheet is a full-height workspace that draws its own
+  // top bar — a site header above it would duplicate navigation and push the
+  // sheet past one viewport.
+  if (
+    pathname.startsWith("/v2") ||
+    pathname.startsWith("/dashboard/sync-users")
+  ) {
     return null;
   }
 

@@ -21,13 +21,19 @@ import { isRtlElement } from "./utils";
 export function useColumnReorder<T>({
   columns,
   thRefs,
+  columnOrder,
   onColumnOrderChange,
 }: {
   columns: TableColumn<T>[];
   thRefs: HeaderCellRefs;
+  /** Controlled order; when omitted the hook owns it. */
+  columnOrder?: string[];
   onColumnOrderChange?: (keys: string[]) => void;
 }) {
-  const [order, setOrder] = useState<string[]>(() => columns.map((c) => c.key));
+  const [internalOrder, setInternalOrder] = useState<string[]>(() =>
+    columns.map((c) => c.key),
+  );
+  const order = columnOrder ?? internalOrder;
   const [dragKey, setDragKey] = useState<string | null>(null);
   const [dropIndex, setDropIndex] = useState<number | null>(null);
 
@@ -101,14 +107,16 @@ export function useColumnReorder<T>({
           let to = dropIndex;
           if (from < to) to--;
           without.splice(to, 0, dragKey);
-          setOrder(without);
+          // Uncontrolled tables keep the order here; controlled ones only
+          // report it, and the owner hands it back as `columnOrder`.
+          if (columnOrder === undefined) setInternalOrder(without);
           onColumnOrderChange?.(without);
         }
       }
       setDragKey(null);
       setDropIndex(null);
     },
-    [dragKey, dropIndex, orderedColumns, onColumnOrderChange],
+    [columnOrder, dragKey, dropIndex, orderedColumns, onColumnOrderChange],
   );
 
   return {

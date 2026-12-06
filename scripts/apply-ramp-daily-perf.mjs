@@ -11,13 +11,16 @@
  * script, so it validates every length assumption without touching a thing.
  * --apply is idempotent; run it twice and the second run reports no-ops.
  *
- * Uses the same SQL_* env vars as the app:
- *   set -a; . ./.env; set +a
+ * Uses the same SQL_* env vars as the app, read from the env file `.env`'s
+ * NODE_ENV selects (dev -> .env, prod -> .env.prod; see scripts/env-file.mjs).
  */
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import sql from "mssql";
+import { loadAppEnv } from "./env-file.mjs";
+
+loadAppEnv();
 
 const here = dirname(fileURLToPath(import.meta.url));
 const migrationsDir = join(here, "..", "db", "migrations");

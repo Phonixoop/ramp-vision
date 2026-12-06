@@ -28,6 +28,21 @@ print_error() {
     echo -e "${RED}[ERROR]${NC} $1"
 }
 
+# Resolve the branch env file that `.env` points at (NODE_ENV=dev -> .local,
+# prod -> .prod) and export it. Compose's `env_file:` needs a concrete filename
+# and cannot run our selector, so we resolve it here once.
+#
+# `--print-file` runs the same loader the app uses, which means the container and
+# the dev server can never disagree about which file is active.
+resolve_env_file() {
+    if ! ENV_FILE=$(node scripts/env-file.mjs --print-file); then
+        print_error "Could not resolve the env file from .env"
+        exit 1
+    fi
+    export ENV_FILE
+    print_status "Using env file: $ENV_FILE"
+}
+
 # Function to check if Docker is running
 check_docker() {
     if ! docker info > /dev/null 2>&1; then
@@ -39,8 +54,10 @@ check_docker() {
 
 # Function to check if ports are available
 check_ports() {
-    # Load ports from environment file
-    source .env 2>/dev/null || true
+    # Load ports from the resolved env file
+    set -a
+    . "$ENV_FILE" 2>/dev/null || true
+    set +a
     local ports=("${APP_PORT:-6555}" "${DB_PORT:-1433}" "${PRISMA_STUDIO_PORT:-5555}")
     for port in "${ports[@]}"; do
         if netstat -ano | grep ":$port " > /dev/null 2>&1; then
@@ -55,12 +72,13 @@ check_ports() {
 start_production() {
     print_status "Starting production environment..."
     check_docker
+    resolve_env_file
     check_ports
-    
-    docker-compose -f docker-compose.prod.yml --env-file .env up --build -d
+
+    docker-compose -f docker-compose.prod.yml up --build -d
     print_success "Production environment started"
     # Load URL from environment file
-    source .env 2>/dev/null || true
+    set -a; . "$ENV_FILE" 2>/dev/null || true; set +a
     print_status "Access the application at: ${PROD_URL:-http://localhost:3000}"
 }
 
@@ -68,12 +86,13 @@ start_production() {
 start_development() {
     print_status "Starting development environment..."
     check_docker
+    resolve_env_file
     check_ports
-    
-    docker-compose -f docker-compose.dev.yml --env-file .env up --build -d
+
+    docker-compose -f docker-compose.dev.yml up --build -d
     print_success "Development environment started"
     # Load URL from environment file
-    source .env 2>/dev/null || true
+    set -a; . "$ENV_FILE" 2>/dev/null || true; set +a
     print_status "Access the application at: ${DEV_URL:-http://localhost:3000}"
 }
 

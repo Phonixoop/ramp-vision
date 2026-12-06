@@ -6,7 +6,13 @@ import React from "react";
 export default function Footer() {
   const pathname = usePathname() ?? "";
 
-  if (pathname.startsWith("/v2")) {
+  // v2 pages and the full-height sync-users sheet own the whole viewport; a
+  // footer there would push the shell past 100dvh and make the document scroll.
+  // Other /dashboard/* pages are normal full-page layouts and keep the footer.
+  if (
+    pathname.startsWith("/v2") ||
+    pathname.startsWith("/dashboard/sync-users")
+  ) {
     return null;
   }
 

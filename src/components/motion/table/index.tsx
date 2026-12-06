@@ -10,6 +10,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Checkbox } from "~/components/motion/checkbox";
 import { cn } from "~/lib/utils";
+import { fittedColumnWidth } from "./column-fit";
+import { writeColumnWidths } from "./column-width-storage";
 import { SkeletonRows } from "./skeleton-rows";
 import { TableHeader } from "./table-header";
 import type { HeaderCellRefs, TableProps } from "./types";
@@ -17,10 +19,21 @@ import { useColumnReorder } from "./use-column-reorder";
 import { useColumnResize } from "./use-column-resize";
 import { useColumnSort } from "./use-column-sort";
 import { useRowSelection } from "./use-row-selection";
-import { alignText, CHECKBOX_PX, CHECKBOX_WIDTH, readCell } from "./utils";
+import {
+  alignText,
+  CHECKBOX_PX,
+  CHECKBOX_WIDTH,
+  readCell,
+  readSortValue,
+} from "./utils";
 
 export { type TableMessages, tableMessages } from "./messages";
-export type { SortDirection, SortState, TableColumn, TableProps } from "./types";
+export type {
+  SortDirection,
+  SortState,
+  TableColumn,
+  TableProps,
+} from "./types";
 
 const DEFAULT_ROOT_FONT_SIZE = 16;
 
@@ -64,6 +77,33 @@ const DEFAULT_LABELS: TableProps<unknown>["labels"] = {
   reorderColumn: "جابه‌جایی ستون {column}",
 };
 
+/** `CanvasRenderingContext2D.font` shorthand for the given computed style. */
+function fontShorthand(style: CSSStyleDeclaration): string {
+  return `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+}
+
+/**
+ * Text measuring without touching the DOM per row. One detached canvas is
+ * reused for every string; `setFont` is cheap and avoids a second cache.
+ */
+let measureContext: CanvasRenderingContext2D | null | undefined;
+function textWidth(text: string, font: string): number {
+  if (measureContext === undefined) {
+    measureContext =
+      typeof document === "undefined"
+        ? null
+        : document.createElement("canvas").getContext("2d");
+  }
+  const context = measureContext;
+  if (!context) {
+    // No canvas (very old browser / SSR): a character-count guess wide enough
+    // for Persian text rather than skipping the fit entirely.
+    return text.length * 8;
+  }
+  context.font = font;
+  return context.measureText(text).width;
+}
+
 export function Table<T>({
   data,
   columns,
@@ -79,10 +119,14 @@ export function Table<T>({
   resizable = false,
   minColumnWidth = 64,
   onColumnResize,
+  fitToContent = false,
+  columnWidthsStorageKey,
   reorderable = false,
+  columnOrder,
   onColumnOrderChange,
   rowHeight = 44,
   height,
+  estimateViewportHeight,
   overscan = 10,
   onEndReached,
   loading = false,
@@ -93,9 +137,9 @@ export function Table<T>({
 }: TableProps<T>) {
   const reduce = useReducedMotion();
   const scrollRef = useRef<HTMLDivElement>(null);
-  const thRefs: HeaderCellRefs = useRef<Record<string, HTMLTableCellElement | null>>(
-    {},
-  );
+  const thRefs: HeaderCellRefs = useRef<
+    Record<string, HTMLTableCellElement | null>
+  >({});
 
   const rows = useMemo(
     () =>
@@ -106,8 +150,14 @@ export function Table<T>({
     [data, getRowId],
   );
 
-  const { orderedColumns, dragKey, dropIndex, startReorder, moveReorder, endReorder } =
-    useColumnReorder({ columns, thRefs, onColumnOrderChange });
+  const {
+    orderedColumns,
+    dragKey,
+    dropIndex,
+    startReorder,
+    moveReorder,
+    endReorder,
+  } = useColumnReorder({ columns, thRefs, columnOrder, onColumnOrderChange });
 
   const { sort, sortedRows, toggleSort } = useColumnSort({
     rows,
@@ -118,12 +168,14 @@ export function Table<T>({
     manual: manualSorting,
   });
 
-  const { widths, startResize, moveResize, endResize } = useColumnResize({
-    orderedColumns,
-    thRefs,
-    minColumnWidth,
-    onColumnResize,
-  });
+  const { widths, applyFittedWidths, startResize, moveResize, endResize } =
+    useColumnResize({
+      orderedColumns,
+      thRefs,
+      minColumnWidth,
+      onColumnResize,
+      storageKey: columnWidthsStorageKey,
+    });
 
   const { selected, allSelected, someSelected, toggleAll, toggleRow } =
     useRowSelection({
@@ -132,6 +184,111 @@ export function Table<T>({
       defaultSelectedRowIds,
       onSelectionChange,
     });
+
+  /**
+   * Fit every column to its widest visible string (header included) so no cell
+   * arrives truncated. Text is measured on a canvas with the live fonts — no
+   * hidden DOM rows — and the padding, reorder grip and sort chevron are added
+   * back as fixed chrome.
+   *
+   * Columns the user has resized (or restored from storage before this effect
+   * runs) are skipped by `applyFittedWidths`, so a chosen width always wins.
+   */
+  const fitColumns = useCallback(
+    (mode: "exact" | "grow") => {
+      if (!fitToContent || data.length === 0) return;
+      const scroller = scrollRef.current;
+      const cellFont = scroller
+        ? fontShorthand(getComputedStyle(scroller))
+        : "";
+      const fits: Record<string, number> = {};
+
+      for (const column of orderedColumns) {
+        let widestCell = 0;
+        for (const row of data) {
+          const text = column.measureText
+            ? column.measureText(row)
+            : String(readSortValue(row, column) ?? "");
+          if (!text) continue;
+          widestCell = Math.max(widestCell, textWidth(text, cellFont));
+        }
+        // What the cell paints besides its text (a badge's own padding).
+        if (widestCell > 0) widestCell += column.fitExtraWidth ?? 0;
+
+        let widestHeader = 0;
+        if (typeof column.header === "string" && column.header) {
+          const headerEl = thRefs.current[column.key];
+          const headerFont = headerEl
+            ? fontShorthand(getComputedStyle(headerEl))
+            : cellFont;
+          widestHeader = textWidth(column.header, headerFont);
+        }
+
+        if (widestCell <= 0 && widestHeader <= 0) continue;
+
+        fits[column.key] = fittedColumnWidth({
+          widestCell,
+          widestHeader,
+          sortable: !!column.sortable,
+          reorderable,
+          minColumnWidth,
+        });
+      }
+
+      applyFittedWidths(fits, mode);
+    },
+    [
+      data,
+      fitToContent,
+      applyFittedWidths,
+      minColumnWidth,
+      orderedColumns,
+      reorderable,
+      thRefs,
+    ],
+  );
+
+  /**
+   * The first fit for a visible column set is exact; later page/filter changes
+   * only grow columns, so the grid cannot jump around while browsing.
+   */
+  const fittedSignatureRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!fitToContent || data.length === 0) return;
+    const signature = orderedColumns.map((column) => column.key).join("|");
+    const isFirstFit = fittedSignatureRef.current !== signature;
+    if (isFirstFit) fittedSignatureRef.current = signature;
+    fitColumns(isFirstFit ? "exact" : "grow");
+  }, [data, fitColumns, fitToContent, orderedColumns]);
+
+  /**
+   * The app's Persian font arrives as a woff2 after hydration. A canvas that
+   * measured the fallback face would leave columns at the wrong width, so
+   * measure again once the real font is ready. Still skips columns the user has
+   * resized, so it can never undo a drag.
+   *
+   * The latest `fitColumns` is read through a ref: the effect must run once,
+   * but the callback closes over `data`, which changes on every page.
+   */
+  const fitColumnsRef = useRef(fitColumns);
+  useEffect(() => {
+    fitColumnsRef.current = fitColumns;
+  });
+
+  useEffect(() => {
+    if (!fitToContent) return;
+    // `document.fonts` is absent in very old browsers; the first fit already
+    // ran with the fallback face there, so there is nothing to redo.
+    if (!document.fonts) return;
+    let cancelled = false;
+    void document.fonts.ready.then(() => {
+      if (!cancelled) fitColumnsRef.current("exact");
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [fitToContent]);
 
   // The sticky header is one `rowHeight` tall and sits *above* row 0 inside the
   // same scroll box, so the virtual list's origin is offset by it. `scrollMargin`
@@ -145,6 +302,19 @@ export function Table<T>({
     estimateSize: () => rowHeight,
     overscan,
     scrollMargin: headerHeight,
+    // The viewport is known before the scroll element is measured when a
+    // `height` is pinned, or when the caller only needs a first-render guess
+    // (`estimateViewportHeight`, used when a skeleton has to render its rows
+    // without a live layout, e.g. during SSR). Without this, every pass that
+    // runs before the scroller is measured yields an empty tbody.
+    initialRect: (() => {
+      const viewport =
+        height ??
+        (estimateViewportHeight != null ? estimateViewportHeight - 2 : null);
+      return viewport != null
+        ? { width: 0, height: Math.max(viewport, headerHeight) }
+        : undefined;
+    })(),
   });
 
   const virtualItems = virtualizer.getVirtualItems();
@@ -160,10 +330,7 @@ export function Table<T>({
       : 0;
   const paddingBottom =
     virtualItems.length > 0
-      ? Math.max(
-          0,
-          totalSize - virtualItems[virtualItems.length - 1]!.end,
-        )
+      ? Math.max(0, totalSize - virtualItems[virtualItems.length - 1]!.end)
       : 0;
 
   // The table always fills its container (`w-full`) and the trailing filler
@@ -176,13 +343,16 @@ export function Table<T>({
   // every column toward zero instead of scrolling. Floor the table at what the
   // columns asked for, then let the viewport scroll past it.
   const minTableWidth = useMemo(() => {
-    const total = orderedColumns.reduce((sum, column) => {
-      const resized = widths[column.key];
-      if (resized != null) return sum + resized;
-      const declared = resolveColumnWidth(column.width, rootFontSize);
-      if (declared != null) return sum + declared;
-      return sum + minColumnWidth;
-    }, selectable ? CHECKBOX_PX : 0);
+    const total = orderedColumns.reduce(
+      (sum, column) => {
+        const resized = widths[column.key];
+        if (resized != null) return sum + resized;
+        const declared = resolveColumnWidth(column.width, rootFontSize);
+        if (declared != null) return sum + declared;
+        return sum + minColumnWidth;
+      },
+      selectable ? CHECKBOX_PX : 0,
+    );
     return Math.round(total);
   }, [minColumnWidth, orderedColumns, rootFontSize, selectable, widths]);
 
@@ -257,7 +427,9 @@ export function Table<T>({
             {orderedColumns.map((column) => {
               const override = widths[column.key];
               const width = override ? `${override}px` : column.width;
-              return <col key={column.key} style={width ? { width } : undefined} />;
+              return (
+                <col key={column.key} style={width ? { width } : undefined} />
+              );
             })}
             {/* Empty filler owns the leftover space — no gap, content unpinned. */}
             <col />
@@ -291,7 +463,10 @@ export function Table<T>({
             {sortedRows.length === 0 ? (
               loading ? (
                 <SkeletonRows
-                  count={Math.max(1, Math.ceil((height ?? rowHeight * 10) / rowHeight))}
+                  count={Math.max(
+                    1,
+                    Math.ceil((height ?? rowHeight * 10) / rowHeight),
+                  )}
                   columns={orderedColumns}
                   selectable={selectable}
                   rowHeight={rowHeight}

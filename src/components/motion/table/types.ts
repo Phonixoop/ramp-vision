@@ -38,6 +38,19 @@ export type TableColumn<T> = {
   cell?: (row: T, index: number) => ReactNode;
   /** Value used for client-side sorting. Falls back to `row[key]`. */
   sortValue?: (row: T) => string | number;
+  /**
+   * Plain text this column renders for a row, used by `fitToContent` to find
+   * the widest value. Falls back to `sortValue` / `row[key]`, so only columns
+   * whose displayed text differs from their data value (badges, formatted
+   * numbers, placeholders) need to provide it.
+   */
+  measureText?: (row: T) => string;
+  /**
+   * Extra horizontal space, in px, that the cell paints around the
+   * `measureText` output — a badge's own padding, a chip's border. Added once
+   * per cell when `fitToContent` sizes the column.
+   */
+  fitExtraWidth?: number;
 };
 
 export interface TableProps<T> {
@@ -65,13 +78,38 @@ export interface TableProps<T> {
   /** Minimum column width in px when resizing. */
   minColumnWidth?: number;
   onColumnResize?: (key: string, width: number) => void;
+  /**
+   * Size every visible column to its widest cell (and its header) the first
+   * time rows are available, instead of using the declared `width`. Columns
+   * the user has already resized (or restored from storage) are left alone.
+   */
+  fitToContent?: boolean;
+  /**
+   * localStorage key under which column widths are saved and restored, so a
+   * resize survives navigation and reload. Widths are still per-browser.
+   */
+  columnWidthsStorageKey?: string;
   /** Allow dragging a header grip to reorder columns (RTL-aware). */
   reorderable?: boolean;
+  /**
+   * Controlled column order. Keys not currently in `columns` (a hidden column)
+   * are ignored, and columns missing from the list are inserted next to their
+   * previous neighbour. Pass this when an external column panel owns the order;
+   * without it the table keeps its own.
+   */
+  columnOrder?: string[];
   onColumnOrderChange?: (keys: string[]) => void;
   /** Fixed row height in px — required for virtualization. */
   rowHeight?: number;
   /** Scroll viewport height in px. Omit to fill the flex parent instead. */
   height?: number;
+  /**
+   * A starting guess at the viewport height, used only to render the first
+   * virtualised window before the scroll element has been measured. Needed
+   * when the grid renders without a live layout (server render, or a skeleton
+   * measured inside a detached subtree); it never pins the height.
+   */
+  estimateViewportHeight?: number;
   /** Rows rendered above/below the viewport. */
   overscan?: number;
   /** Fires when the viewport scrolls near the bottom — load the next page. */

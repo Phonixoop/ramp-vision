@@ -13,12 +13,11 @@ out
 tmp-bklit-tsconfig.tsbuildinfo
 
 # Environment files
+# Containers get config from env_file at run time, never from a copied file.
+# `.env.<branch>.prod` holds production credentials — keep every env file out
+# of the build context.
 .env
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
-.env.example
+.env*
 docker.env
 
 # IDE files

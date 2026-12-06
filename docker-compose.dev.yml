@@ -5,7 +5,13 @@ services:
       context: .
       dockerfile: Dockerfile.dev
     env_file:
-      - .env
+      # Branch env file resolved by scripts/env-file.mjs; see compose.yml.
+      - ${ENV_FILE:?set ENV_FILE to the branch env file, e.g. export ENV_FILE=$(node scripts/env-file.mjs --print-file)}
+    environment:
+      # `npm run dev` inside the container needs Next's standard value. The
+      # selected env file carries no selector, but pin it so a stray NODE_ENV
+      # can never make the dev server run in production mode.
+      NODE_ENV: development
     ports:
       - "${APP_PORT:-3000}:${PORT:-3000}"
     volumes:
@@ -26,7 +32,7 @@ services:
       - ./package.json:/app/package.json
       - ./package-lock.json:/app/package-lock.json
     env_file:
-      - .env
+      - ${ENV_FILE:?see compose.yml}
     ports:
       - "${PRISMA_STUDIO_PORT:-5555}:5555"
     command: >

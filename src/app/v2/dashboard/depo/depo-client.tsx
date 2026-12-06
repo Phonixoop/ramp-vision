@@ -30,12 +30,14 @@
  */
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo } from "react";
 import { useSearchParams } from "next/navigation";
 
 import { useUrlParams } from "~/hooks/use-url-params";
 import { Table } from "~/components/motion/table";
 import type { SortState } from "~/components/motion/table";
+import { ColumnsPopover } from "~/components/motion/columns-popover";
+import { useColumnPreferences } from "~/components/motion/use-column-preferences";
 import {
   useDepoCharts,
   useDepoDaily,
@@ -47,7 +49,6 @@ import type { DepoTableRow } from "~/server/ramp-performance/params";
 import { buildDepoColumns } from "./columns";
 import { buildServiceDailyIndex } from "./components/depo-coverage";
 import { DepoCalendarRail } from "./components/depo-calendar-rail";
-import { DepoColumnsMenu } from "./components/depo-columns-menu";
 import { DepoPagination } from "./components/depo-pagination";
 import { DepoCards } from "./components/depo-cards";
 import { DepoToolbar } from "./components/depo-toolbar";
@@ -89,7 +90,8 @@ function depoRowId(row: DepoTableRow): string {
   ].join("|");
 }
 /** Columns that must stay visible: the positional anchor. */
-const LOCKED_COLUMNS = new Set<string>(["rowNumber"]);
+const LOCKED_COLUMN_KEYS = ["rowNumber"];
+const LOCKED_COLUMNS = new Set<string>(LOCKED_COLUMN_KEYS);
 
 export function DepoClient({ searchParams }: DepoClientProps) {
   const { params, updateParams, resetParams } = useUrlParams<DepoUrlState>(
@@ -158,18 +160,41 @@ export function DepoClient({ searchParams }: DepoClientProps) {
     : null;
 
   /**
-   * Local-first column visibility. Kept off the URL on purpose: the previous
-   * grid kept it in component state too, and hiding a column is not a filter —
-   * two links that differ only in that would return the same rows.
+   * Column visibility + order, persisted per browser.
+   *
+   * Kept off the URL on purpose: the previous grid kept it in component state
+   * too, and hiding a column is not a filter — two links that differ only in
+   * that would return the same rows. The popover owns both halves (a dragged
+   * row moves the column), so the table gets the same list as `columnOrder`.
    */
-  const [hiddenColumns, setHiddenColumns] = useState<string[]>([]);
+  const allKeys = useMemo(
+    () => allColumns.map((column) => column.key),
+    [allColumns],
+  );
+  const columnPreferences = useColumnPreferences({
+    storageKey: "v2-depo",
+    allKeys,
+    lockedKeys: LOCKED_COLUMN_KEYS,
+  });
+  const { order: columnOrder, visibleKeys } = columnPreferences;
+
+  const columnOptions = useMemo(
+    () =>
+      allColumns.map((column) => ({
+        key: column.key,
+        label:
+          typeof column.header === "string" ? column.header : column.key,
+        locked: LOCKED_COLUMNS.has(column.key),
+      })),
+    [allColumns],
+  );
 
   const columns = useMemo(() => {
-    const hidden = new Set(hiddenColumns);
-    return allColumns.filter(
-      (column) => !hidden.has(column.key) || LOCKED_COLUMNS.has(column.key),
-    );
-  }, [allColumns, hiddenColumns]);
+    const visible = new Set(visibleKeys);
+    // Order is not applied here: `Table` receives `columnOrder` and renders in
+    // that order, so one source of truth sets both visibility and position.
+    return allColumns.filter((column) => visible.has(column.key));
+  }, [allColumns, visibleKeys]);
 
   const handleSortChange = useCallback(
     (next: SortState | null) => {
@@ -242,24 +267,12 @@ export function DepoClient({ searchParams }: DepoClientProps) {
                   </>
                 ) : null}
               </p>
-              <DepoColumnsMenu
-                options={allColumns.map((column) => ({
-                  key: column.key,
-                  header:
-                    typeof column.header === "string"
-                      ? column.header
-                      : column.key,
-                  locked: LOCKED_COLUMNS.has(column.key),
-                }))}
-                hidden={hiddenColumns}
-                onToggle={(key) =>
-                  setHiddenColumns((prev) =>
-                    prev.includes(key)
-                      ? prev.filter((value) => value !== key)
-                      : [...prev, key],
-                  )
-                }
-                onReset={() => setHiddenColumns([])}
+              <ColumnsPopover
+                columns={columnOptions}
+                order={columnOrder}
+                visibleKeys={visibleKeys}
+                onChange={columnPreferences.setColumnState}
+                onReset={columnPreferences.reset}
               />
             </div>
 
@@ -267,6 +280,7 @@ export function DepoClient({ searchParams }: DepoClientProps) {
               <Table<DepoTableRow>
                 data={rows}
                 columns={columns}
+                columnOrder={visibleKeys}
                 getRowId={depoRowId}
                 sort={sorting}
                 onSortChange={handleSortChange}
@@ -275,11 +289,13 @@ export function DepoClient({ searchParams }: DepoClientProps) {
                 manualSorting
                 resizable
                 minColumnWidth={72}
-                // Reordering is session-scoped, like the old grid's: the order
-                // lives inside the table and survives paging because the column
-                // keys are stable. The drop index is measured against each
-                // header's visual midpoint, so it follows RTL column order.
+                // Reordering lives in the column preferences, so a header drag
+                // (or the popover) writes the same order and paging keeps it:
+                // the keys are stable, the order is persisted per browser. The
+                // drop index is measured against each header's visual midpoint,
+                // so it follows RTL column order.
                 reorderable
+                onColumnOrderChange={columnPreferences.setVisibleKeys}
                 rowHeight={38}
                 overscan={12}
                 loading={initialLoading}

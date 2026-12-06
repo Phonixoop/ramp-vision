@@ -38,23 +38,56 @@ This document explains how to run the Ramp Vision application using Docker.
 
 ## Environment Variables
 
-Create a `.env` file in the root directory with the following variables:
+`.env` is a **pointer**, not a config file — it holds only the selector. Real
+values live in one file per branch:
+
+| `.env` contains | App reads                    |
+| --------------- | ---------------------------- |
+| `NODE_ENV=dev`  | `.env.<branch>.local`        |
+| `NODE_ENV=prod` | `.env.<branch>.prod`         |
+
+`<branch>` is the current git branch with unsafe characters replaced by `-`
+(`feature/login` → `feature-login`); detached HEAD falls back to `default`.
+Both files are git-ignored. Because they are per-branch, switching branches
+switches databases without editing anything. Pin a different branch with
+`ENV_BRANCH=<branch>` in `.env`.
+
+Only one file is loaded — it is a replacement, not an overlay, so keep the
+`.local` / `.prod` pair in sync when adding a key. `npm run dev`, `npm run
+build`, `npm start` and `npm run db:push` all resolve the selector through
+`scripts/env-file.mjs`; the key is consumed there and never reaches Next, which
+sets its own standard `development` / `production` value.
 
 ```env
-# Database Configuration
+# .env — the whole file
+NODE_ENV=dev
+```
+
+```env
+# .env.main.local — no NODE_ENV here
 DATABASE_URL=mssql://sa:YourStrong@Passw0rd@localhost:1433/ramp_vision
 SQL_USER=sa
 SQL_PASSWORD=YourStrong@Passw0rd
 SQL_SERVERIP=localhost
 SQL_PORT=1433
-
-# NextAuth Configuration
 NEXTAUTH_SECRET=your-secret-key-here
 NEXTAUTH_URL=http://localhost:3000
-
-# Node Environment
-NODE_ENV=development
 ```
+
+### How Docker gets the right file
+
+Compose resolves `env_file:` itself, so it cannot run the selector. The
+`env_file:` entries therefore take a concrete filename from `ENV_FILE`, which
+`docker-scripts.sh` / `docker-scripts.bat` set by asking the same loader:
+
+```bash
+export ENV_FILE=$(node scripts/env-file.mjs --print-file)
+docker compose up
+```
+
+Running compose by hand requires that export; without it compose stops with an
+explicit "set ENV_FILE" error rather than silently loading the pointer file.
+`docker run` works the same way: `docker run --env-file .env.main.prod ...`.
 
 ## Docker Commands
 
@@ -195,17 +228,22 @@ docker-compose exec app npx prisma generate
 docker build -t ramp-vision:latest .
 
 # Run production container
-docker run -p 3000:3000 --env-file .env ramp-vision:latest
+docker run -p 3000:3000 --env-file .env.main.prod ramp-vision:latest
 ```
 
 ### Environment Variables for Production
 
+Keep them in `.env.<branch>.prod` (git-ignored) rather than in a command line
+or a committed file:
+
 ```env
-NODE_ENV=production
 DATABASE_URL=mssql://user:password@host:port/database
 NEXTAUTH_SECRET=your-production-secret
 NEXTAUTH_URL=https://yourdomain.com
 ```
+
+`NODE_ENV` is not part of that file: the image pins `NODE_ENV=production`, and
+locally `npm start` sets it from the command being run.
 
 ## Security Considerations
 

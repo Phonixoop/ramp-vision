@@ -2,6 +2,31 @@
 @tailwind components;
 @tailwind utilities;
 
+/*
+ * Skullet: let a measured skeleton stretch to a flex-sized box.
+ *
+ * Skullet wraps its ghost in `[skullet-pane]`, whose default `display: block`
+ * and auto height cannot resolve a percentage height inside a flex child, so
+ * a grid that "fills the space left over" collapses to its content while
+ * loading. Handing the box the region's height in CSS (instead of measuring
+ * it in JS) keeps the skeleton correct on the server render too, with no
+ * layout shift when the real content lands.
+ *
+ * Only applied where a page opts in with `.skullet-fill`.
+ */
+.skullet-fill > [skullet-pane],
+.skullet-fill > [skullet-pane] > [skullet-reveal] {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.skullet-fill > [skullet-pane] > [skullet-reveal] > * {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
 html[data-theme="light"] {
   --primary: 8, 12, 10;
   --primary-muted: 92, 91, 84;
@@ -15,6 +40,13 @@ html[data-theme="light"] {
   --border-color: 8, 12, 10;
   /* --accent: 85, 119, 97; */
   --accent: 51, 113, 90;
+  /*
+   * Skullet draws its skeleton bones from these two. Keeping them in the
+   * theme blocks means a skeleton follows the `data-theme` the user picked
+   * instead of `prefers-color-scheme`, and needs no provider to switch.
+   */
+  --skullet-base: rgb(8 12 10 / 0.09);
+  --skullet-highlight: rgb(255 255 255 / 0.55);
 }
 
 html[data-theme="dark"] {
@@ -30,6 +62,8 @@ html[data-theme="dark"] {
   --border-color: 244, 246, 245;
   /* --accent: 76, 170, 136; */
   --accent: 51, 113, 90;
+  --skullet-base: rgb(244 246 245 / 0.09);
+  --skullet-highlight: rgb(255 255 255 / 0.1);
 }
 
 /* backup */
@@ -1092,7 +1126,6 @@ input[type="number"] {
     }
   }
 }
-
 
 /* Recharts: prevent white focus outline on selected SVG elements (modern Chrome/Edge) */
 .recharts-wrapper:focus,

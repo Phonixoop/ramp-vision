@@ -16,6 +16,7 @@ import type { ColumnDef } from "@tanstack/react-table-v9";
 
 import { DataGridColumnHeader } from "~/components/reui/data-grid/data-grid-column-header";
 import type { DataGridFeatures } from "~/components/reui/data-grid/data-grid";
+import type { ColumnOption } from "~/components/motion/columns-popover";
 import {
   getPersonnelDisplayName,
   normalizeNationalCode,
@@ -64,6 +65,12 @@ const PERFORMANCE_COLUMN_META: NumericColumn[] = [
 const num = new Intl.NumberFormat("fa-IR");
 
 /**
+ * Labels the column panel reads without a table instance. `DataGridColumnHeader`
+ * receives the same title, so the popover and the header can never disagree.
+ */
+const headerMeta = (headerTitle: string) => ({ headerTitle });
+
+/**
  * Every footer total comes from `/summary`, never from the visible page.
  * `totals` holds the summed measures; the three performance columns have their
  * own average block, matching what the summary endpoint returns.
@@ -96,6 +103,7 @@ export function buildPersonnelColumns(
     {
       id: "rowNumber",
       header: ({ column }) => <DataGridColumnHeader title="ردیف" column={column} />,
+      meta: headerMeta("ردیف"),
       // Row numbers are page-relative so page 2 starts at 51, not 1.
       cell: ({ row }) => (
         <span className="tabular-nums text-primary/60">
@@ -109,11 +117,13 @@ export function buildPersonnelColumns(
     {
       accessorKey: "CityName",
       header: ({ column }) => <DataGridColumnHeader title="استان" column={column} />,
+      meta: headerMeta("استان"),
       size: 130,
     },
     {
       accessorKey: "NameFamily",
       header: ({ column }) => <DataGridColumnHeader title="پرسنل" column={column} />,
+      meta: headerMeta("پرسنل"),
       cell: ({ row }) => (
         <span className="truncate">
           {getPersonnelDisplayName(
@@ -130,6 +140,7 @@ export function buildPersonnelColumns(
       id: "NationalCode",
       accessorFn: (row) => normalizeNationalCode(row.NationalCode),
       header: ({ column }) => <DataGridColumnHeader title="کد ملی" column={column} />,
+      meta: headerMeta("کد ملی"),
       cell: ({ row }) => (
         <span className="font-iransans text-sm tabular-nums">
           {normalizeNationalCode(row.original.NationalCode)}
@@ -140,21 +151,25 @@ export function buildPersonnelColumns(
     {
       accessorKey: "ProjectType",
       header: ({ column }) => <DataGridColumnHeader title="نوع پروژه" column={column} />,
+      meta: headerMeta("نوع پروژه"),
       size: 160,
     },
     {
       accessorKey: "ContractType",
       header: ({ column }) => <DataGridColumnHeader title="نوع قرارداد" column={column} />,
+      meta: headerMeta("نوع قرارداد"),
       size: 140,
     },
     {
       accessorKey: "Role",
       header: ({ column }) => <DataGridColumnHeader title="سمت" column={column} />,
+      meta: headerMeta("سمت"),
       size: 240,
     },
     {
       accessorKey: "RoleType",
       header: ({ column }) => <DataGridColumnHeader title="نوع سمت" column={column} />,
+      meta: headerMeta("نوع سمت"),
       size: 160,
     },
     ...PERFORMANCE_COLUMN_META.map(
@@ -164,6 +179,7 @@ export function buildPersonnelColumns(
         header: ({ column }) => (
           <DataGridColumnHeader title={meta.title} column={column} />
         ),
+        meta: headerMeta(meta.title),
         cell: ({ row }) => (
           <span className="tabular-nums">
             {Number(row.original[meta.id] ?? 0).toFixed(2)}
@@ -180,6 +196,7 @@ export function buildPersonnelColumns(
         header: ({ column }) => (
           <DataGridColumnHeader title={meta.title} column={column} />
         ),
+        meta: headerMeta(meta.title),
         cell: ({ row }) => (
           <span className="tabular-nums text-primary/70">
             {num.format(Number(row.original[meta.id] ?? 0))}
@@ -194,7 +211,36 @@ export function buildPersonnelColumns(
       header: ({ column }) => (
         <DataGridColumnHeader title="تاریخ گزارش پرسنل" column={column} />
       ),
+      meta: headerMeta("تاریخ گزارش پرسنل"),
       size: 130,
     },
   ];
 }
+
+/**
+ * Every column the panel can offer, in definition order and with the same
+ * labels the headers use. `rowNumber` and `NameFamily` are `enableHiding:
+ * false` in the defs above, so they are locked here too: a grid without its row
+ * number or its person column is not a table anyone can read.
+ */
+export const PERSONNEL_COLUMN_OPTIONS: ColumnOption[] = [
+  { key: "rowNumber", label: "ردیف", locked: true },
+  { key: "CityName", label: "استان" },
+  { key: "NameFamily", label: "پرسنل", locked: true },
+  { key: "NationalCode", label: "کد ملی" },
+  { key: "ProjectType", label: "نوع پروژه" },
+  { key: "ContractType", label: "نوع قرارداد" },
+  { key: "Role", label: "سمت" },
+  { key: "RoleType", label: "نوع سمت" },
+  ...PERFORMANCE_COLUMN_META.map((meta) => ({
+    key: meta.id,
+    label: meta.title,
+  })),
+  ...MEASURE_COLUMN_META.map((meta) => ({ key: meta.id, label: meta.title })),
+  { key: "DateInfo", label: "تاریخ گزارش پرسنل" },
+];
+
+/** Keys the popover must never let the user hide. */
+export const PERSONNEL_LOCKED_COLUMN_KEYS = PERSONNEL_COLUMN_OPTIONS.filter(
+  (option) => option.locked,
+).map((option) => option.key);

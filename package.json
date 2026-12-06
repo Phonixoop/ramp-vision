@@ -6,12 +6,12 @@
     "node": "22.x"
   },
   "scripts": {
-    "build": "next build",
-    "db:push": "prisma db push",
+    "build": "node scripts/run-with-env.mjs build",
+    "db:push": "node scripts/run-with-env.mjs db:push",
     "dev": "node scripts/dev-launch.mjs",
     "postinstall": "prisma generate",
     "lint": "eslint .",
-    "start": "next start"
+    "start": "node scripts/run-with-env.mjs start"
   },
   "dependencies": {
     "@badrap/bar-of-progress": "^0.2.2",
@@ -98,6 +98,7 @@
     "react-use-measure": "^2.1.7",
     "react-window": "^1.8.11",
     "recharts": "^3.3.0",
+    "skullet": "^0.0.3",
     "sonner": "^2.0.7",
     "superjson": "^2.2.6",
     "tailwind-merge": "^1.12.0",

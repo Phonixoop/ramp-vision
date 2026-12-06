@@ -20,9 +20,15 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useTable } from "@tanstack/react-table-v9";
-import type { PaginationState, SortingState } from "@tanstack/react-table-v9";
+import type {
+  ColumnVisibilityState,
+  PaginationState,
+  SortingState,
+} from "@tanstack/react-table-v9";
 
 import { useUrlParams } from "~/hooks/use-url-params";
+import { ColumnsPopover } from "~/components/motion/columns-popover";
+import { useColumnPreferences } from "~/components/motion/use-column-preferences";
 
 import {
   DataGrid,
@@ -32,7 +38,6 @@ import {
 import { DataGridPagination } from "~/components/reui/data-grid/data-grid-pagination";
 import { DataGridScrollArea } from "~/components/reui/data-grid/data-grid-scroll-area";
 import { DataGridTable } from "~/components/reui/data-grid/data-grid-table";
-import { DataGridColumnVisibility } from "~/components/reui/data-grid/data-grid-column-visibility";
 import { cn } from "~/lib/utils";
 import {
   personnelExportUrl,
@@ -41,7 +46,12 @@ import {
   usePersonnelTable,
 } from "../../_lib/v2-api";
 import type { PersonnelTableRow } from "~/server/ramp-performance/params";
-import { buildPersonnelColumns, type FooterTotals } from "./columns";
+import {
+  buildPersonnelColumns,
+  PERSONNEL_COLUMN_OPTIONS,
+  PERSONNEL_LOCKED_COLUMN_KEYS,
+  type FooterTotals,
+} from "./columns";
 import { TableToolbar } from "./components/table-toolbar";
 import {
   activeFilterCount,
@@ -120,6 +130,32 @@ export function TableClient({ searchParams }: TableClientProps) {
     [footer, params.page, params.pageSize],
   );
 
+  /**
+   * Visibility + order, shared by the header and the popover. TanStack's own
+   * `DataGridColumnVisibility` only toggles; the popover also drags columns into
+   * place, so both halves live in one persisted preference.
+   */
+  const columnKeys = useMemo(
+    () => PERSONNEL_COLUMN_OPTIONS.map((option) => option.key),
+    [],
+  );
+  const columnPreferences = useColumnPreferences({
+    storageKey: "v2-personnel-performance-table",
+    allKeys: columnKeys,
+    lockedKeys: PERSONNEL_LOCKED_COLUMN_KEYS,
+  });
+  const { order: columnOrder, visibleKeys } = columnPreferences;
+
+  /** TanStack hides by `false`, so only the hidden half needs expressing. */
+  const columnVisibility = useMemo<ColumnVisibilityState>(() => {
+    const visible = new Set(visibleKeys);
+    const visibility: ColumnVisibilityState = {};
+    for (const key of columnKeys) {
+      if (!visible.has(key)) visibility[key] = false;
+    }
+    return visibility;
+  }, [columnKeys, visibleKeys]);
+
   const rows = tableQuery.data?.rows ?? [];
   const total = tableQuery.data?.total ?? 0;
 
@@ -138,11 +174,28 @@ export function TableClient({ searchParams }: TableClientProps) {
     data: rows,
     getRowId: (row: PersonnelTableRow) =>
       `${row.NationalCode}|${row.CityName}`,
-    state: { pagination, sorting },
+    state: { pagination, sorting, columnVisibility, columnOrder },
     // Server owns paging and sorting; the client must not re-slice or re-sort.
     manualPagination: true,
     manualSorting: true,
     pageCount: Math.max(1, Math.ceil(total / params.pageSize)),
+    // Header move-left/right writes back through the same preference the
+    // popover reads. `setVisibleKeys` keeps hidden columns anchored in `order`,
+    // so a drag on a visible column never reshuffles the hidden ones.
+    onColumnOrderChange: (updater) => {
+      const next =
+        typeof updater === "function" ? updater(columnOrder) : updater;
+      columnPreferences.setVisibleKeys(
+        next.filter((key) => visibleKeys.includes(key)),
+      );
+    },
+    onColumnVisibilityChange: (updater) => {
+      const next =
+        typeof updater === "function" ? updater(columnVisibility) : updater;
+      columnPreferences.setVisibleKeys(
+        columnKeys.filter((key) => next[key] !== false),
+      );
+    },
     onPaginationChange: (updater) => {
       const next =
         typeof updater === "function" ? updater(pagination) : updater;
@@ -205,16 +258,12 @@ export function TableClient({ searchParams }: TableClientProps) {
                 هر تغییر فیلتر در پایگاه داده محاسبه می‌شود؛ فقط یک صفحه در
                 مرورگر نگه داشته می‌شود.
               </p>
-              <DataGridColumnVisibility
-                table={table}
-                trigger={
-                  <button
-                    type="button"
-                    className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border-color/15 px-2.5 text-xs text-primary/70 transition-colors hover:bg-primary/5 hover:text-primary"
-                  >
-                    ستون‌ها
-                  </button>
-                }
+              <ColumnsPopover
+                columns={PERSONNEL_COLUMN_OPTIONS}
+                order={columnOrder}
+                visibleKeys={visibleKeys}
+                onChange={columnPreferences.setColumnState}
+                onReset={columnPreferences.reset}
               />
             </div>
 

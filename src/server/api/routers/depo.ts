@@ -182,6 +182,10 @@ export const depoRouter = createTRPCRouter({
             parseInt(date[1]),
           );
 
+          const selectedMonthsCondition = dates
+            .map((date) => `Start_Date LIKE '${date}'`)
+            .join(" OR ");
+
           const dateResult = await mssqlQuery(`
 
                  use RAMP_Daily
@@ -189,13 +193,31 @@ export const depoRouter = createTRPCRouter({
               COALESCE(
                 (SELECT MAX(Start_Date) FROM depos WHERE Start_Date = '${secondDayOfNextMonth}'),
                 (SELECT MAX(Start_Date) FROM depos)
-              ) AS LastDate
+              ) AS LastDate,
+              CASE WHEN EXISTS (
+                SELECT 1 FROM depos WHERE ${selectedMonthsCondition}
+              ) THEN 1 ELSE 0 END AS HasSelectedMonthRows
             FROM depos
             `);
 
           const lastDate = dateResult.recordset[0].LastDate;
           const lastDateMonth = lastDate.split("/")[1];
           const datesMonths = dates.map((date) => date.split("/")[1]);
+
+          /**
+           * Whether the table actually holds rows for the selected month(s).
+           *
+           * This is asked directly instead of being inferred from the anchor
+           * day. `lastDate` is the anchor (2nd of the next month) when it has
+           * loaded, otherwise the global `MAX`, and the global `MAX` routinely
+           * sits just past a fully-loaded month — e.g. آبان is complete through
+           * 1405/08/30 while `MAX` is 1405/09/01 and the 1405/09/02 anchor has
+           * not arrived. Inferring "no data" from those two dates therefore
+           * flagged loaded months as empty.
+           */
+          const hasSelectedMonthRows =
+            dateResult.recordset[0].HasSelectedMonthRows === true ||
+            dateResult.recordset[0].HasSelectedMonthRows === 1;
 
           /**
            * The day the `DepoCount` snapshot was taken from.
@@ -210,26 +232,13 @@ export const depoRouter = createTRPCRouter({
           /**
            * Whether the numbers on screen come from a day outside the selection.
            *
-           * Three situations reach here, and only the third is a fallback:
-           *
-           *   1. A completed month: the anchor exists, so `lastDate` *is* the 2nd
-           *      of the next month. A different month, but the selection has full
-           *      data — not a fallback.
-           *   2. The newest, still-loading month: the anchor does not exist yet, so
-           *      `COALESCE` falls back to the global `MAX`, which is a day *inside*
-           *      the selected month. Real data for the selection — not a fallback,
-           *      even though `lastDate` differs from the anchor.
-           *   3. A month with no rows at all: the anchor is missing *and* the global
-           *      `MAX` sits in some other month. That is the only case where the
-           *      selected month genuinely has nothing and the client must say so.
-           *
-           * So both conditions are required: the anchor was absent (`lastDate`
-           * differs from it) *and* the snapshot month is not one of the selected
-           * months.
+           * The selection has its own rows in the common case (a completed month,
+           * or the newest month while it is still loading): the label is accurate
+           * and nothing needs flagging. Only a month that holds no rows at all is
+           * a fallback — its numbers are the newest day in the table, taken from
+           * another month, and the client must say so.
            */
-          snapshotIsFallback =
-            lastDate !== secondDayOfNextMonth &&
-            !datesMonths.includes(lastDateMonth);
+          snapshotIsFallback = !hasSelectedMonthRows;
 
           const likeConditionsGeneral = [
             ...dates,

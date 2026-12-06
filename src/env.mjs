@@ -17,6 +17,15 @@ export const env = createEnv({
     NODE_ENV: z
       .enum(["development", "test", "production"])
       .default("development"),
+    /**
+     * Which env file the process was started with: `dev` -> `.env.<branch>.local`,
+     * `prod` -> `.env.<branch>.prod`. Set by scripts/env-file.mjs, which strips
+     * the selector from NODE_ENV so Next keeps its standard value. Absent in
+     * containers, where configuration comes from the process environment.
+     */
+    APP_ENV: z.enum(["dev", "prod"]).optional(),
+    /** Git branch (sanitised) the selected env file belongs to. Optional. */
+    APP_BRANCH: z.string().min(1).optional(),
     NEXTAUTH_SECRET:
       process.env.NODE_ENV === "production"
         ? z.string().min(1)
@@ -32,6 +41,17 @@ export const env = createEnv({
     SQL_PASSWORD: z.string(),
     SQL_SERVERIP: z.string(),
     SQL_PORT: z.number(),
+    /**
+     * HRS payroll server (AutoNetNNP + PresenceDB) — a DIFFERENT SQL Server than
+     * DATABASE_URL. READ-ONLY; used only by /dashboard/sync-users. Value is the
+     * desktop app's HrsPersonnelDatabaseConnectionString (ADO.NET style).
+     */
+    HRS_DATABASE_URL: z.string().optional(),
+    /**
+     * PERFORMANCE_CONTRACT (V1) connection string for exact-parity Contract rows
+     * on /dashboard/sync-users. SELECT-only; prefer a read-only SQL login.
+     */
+    CONTRACT_V1_DATABASE_URL: z.string().optional(),
 
     // Add `.min(1) on ID and SECRET if you want to make sure they're not empty
     // DISCORD_CLIENT_ID: z.string(),
@@ -54,12 +74,16 @@ export const env = createEnv({
   runtimeEnv: {
     DATABASE_URL: process.env.DATABASE_URL,
     NODE_ENV: process.env.NODE_ENV,
+    APP_ENV: process.env.APP_ENV,
+    APP_BRANCH: process.env.APP_BRANCH,
     NEXTAUTH_SECRET: process.env.NEXTAUTH_SECRET,
     NEXTAUTH_URL: process.env.NEXTAUTH_URL,
     SQL_USER: process.env.SQL_USER,
     SQL_PASSWORD: process.env.SQL_PASSWORD,
     SQL_SERVERIP: process.env.SQL_SERVERIP,
     SQL_PORT: parseInt(process.env.SQL_PORT),
+    HRS_DATABASE_URL: process.env.HRS_DATABASE_URL,
+    CONTRACT_V1_DATABASE_URL: process.env.CONTRACT_V1_DATABASE_URL,
   },
   /**
    * Run `build` or `dev` with `SKIP_ENV_VALIDATION` to skip env validation. This is especially

@@ -301,17 +301,32 @@ const ChartCore = memo(function ChartCore({
       resolveDomain: (dataKeys) => {
         let max = 0;
         for (const d of data) {
-          for (const key of dataKeys) {
-            const value = d[key];
-            if (typeof value === "number" && value > max) {
-              max = value;
+          if (stacked) {
+            // Stacked series share one band, so the domain must hold their sum
+            // — the tallest individual segment would clip the stack's top.
+            let sum = 0;
+            for (const key of dataKeys) {
+              const value = d[key];
+              if (typeof value === "number") {
+                sum += value;
+              }
+            }
+            if (sum > max) {
+              max = sum;
+            }
+          } else {
+            for (const key of dataKeys) {
+              const value = d[key];
+              if (typeof value === "number" && value > max) {
+                max = value;
+              }
             }
           }
         }
         return [0, (max || 100) * 1.1];
       },
     });
-  }, [data, innerHeight, isHorizontal, lines, valueScale]);
+  }, [data, innerHeight, isHorizontal, lines, valueScale, stacked]);
 
   const primaryYScale = getPrimaryYScale(yScales, valueScale);
 

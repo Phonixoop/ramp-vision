@@ -18,6 +18,15 @@ const SPRING = { type: "spring" as const, stiffness: 380, damping: 36 };
 
 type LinearShellProps = {
   children: ReactNode;
+  /**
+   * Height of the shell. Defaults to the full viewport (`h-svh`).
+   *
+   * Routes that render the global site header above the shell must subtract it
+   * (`h-[calc(100svh-3.5rem)]`); otherwise the header + shell together exceed
+   * the viewport and the document scrolls, which breaks sticky/scroll-in-place
+   * sheets.
+   */
+  heightClassName?: string;
 };
 
 function useIsNarrowViewport() {
@@ -38,7 +47,10 @@ function useIsNarrowViewport() {
  * Linear-style chrome: dark outer frame, lighter rounded content sheet,
  * sidebar on the physical right (LTR flex order — independent of RTL text).
  */
-export function LinearShell({ children }: LinearShellProps) {
+export function LinearShell({
+  children,
+  heightClassName = "h-svh",
+}: LinearShellProps) {
   const reduceMotion = useReducedMotion();
   const pathname = usePathname() ?? "";
   const isNarrow = useIsNarrowViewport();
@@ -65,7 +77,12 @@ export function LinearShell({ children }: LinearShellProps) {
   const sidebarWidth = collapsed ? SIDEBAR_COLLAPSED_PX : SIDEBAR_EXPANDED_PX;
 
   return (
-    <div className="flex h-svh w-full overflow-hidden bg-secondary text-primary">
+    <div
+      className={cn(
+        "flex w-full overflow-hidden bg-secondary text-primary",
+        heightClassName,
+      )}
+    >
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col pb-8 pe-1 ps-2 pt-2">
         <motion.main
           dir="rtl"
@@ -103,7 +120,7 @@ export function LinearShell({ children }: LinearShellProps) {
       </div>
 
       <div
-        className="hidden h-svh shrink-0 md:block"
+        className={cn("hidden shrink-0 md:block", heightClassName)}
         style={{ width: sidebarWidth }}
       >
         <LinearSidebar

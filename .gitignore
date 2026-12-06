@@ -31,11 +31,15 @@ yarn-error.log*
 .pnpm-debug.log*
 
 # local env files
-# do not commit any .env files to git, except for the .env.example file. https://create.t3.gg/en/usage/env-variables#using-environment-variables
+# Do not commit any env file. `.env` is only a selector (no secrets), but it is
+# machine-specific — it may carry ENV_BRANCH — so it stays ignored too.
+# Newly cloned checkouts start from `.env.example`.
 .env
-.env*.local
-# Every other .env variant is also ignored — `scripts/dev-env.mjs` accepts any
-# filename, so `.env.staging` / `.env.prod` would otherwise be committable.
+# Branch config: `.env.<branch>.local` and `.env.<branch>.prod` hold database
+# URLs and secrets. Both are covered by the pattern below; `.prod` is called out
+# so nobody mistakes it for something safe to share.
+.env.*.prod
+.env.*.local
 .env.*
 !.env.example
 

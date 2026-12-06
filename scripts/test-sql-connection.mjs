@@ -1,33 +1,12 @@
 /**
  * Test SQL connectivity from the app server.
  * Usage: node scripts/test-sql-connection.mjs
- * Loads .env from project root if dotenv is available via npm.
+ * Reads the same env file as the app, chosen by NODE_ENV in .env.
  */
-import { readFileSync, existsSync } from "fs";
-import { resolve, dirname } from "path";
-import { fileURLToPath } from "url";
 import sql from "mssql";
+import { loadAppEnv } from "./env-file.mjs";
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const envPath = resolve(__dirname, "../.env");
-
-if (existsSync(envPath)) {
-  for (const line of readFileSync(envPath, "utf8").split("\n")) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith("#")) continue;
-    const eq = trimmed.indexOf("=");
-    if (eq === -1) continue;
-    const key = trimmed.slice(0, eq).trim();
-    let value = trimmed.slice(eq + 1).trim();
-    if (
-      (value.startsWith('"') && value.endsWith('"')) ||
-      (value.startsWith("'") && value.endsWith("'"))
-    ) {
-      value = value.slice(1, -1);
-    }
-    if (!process.env[key]) process.env[key] = value;
-  }
-}
+loadAppEnv();
 
 const server = process.env.SQL_SERVERIP;
 const port = parseInt(process.env.SQL_PORT ?? "1433", 10);

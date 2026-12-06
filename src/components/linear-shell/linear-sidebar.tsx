@@ -9,6 +9,7 @@ import {
   PanelRightCloseIcon,
   PanelRightOpenIcon,
   TableIcon,
+  UserRoundCheckIcon,
   UsersIcon,
 } from "lucide-react";
 import { cn } from "~/lib/utils";
@@ -46,6 +47,13 @@ const DEFAULT_LINKS: LinearNavLink[] = [
     label: "دپو",
     icon: PackageIcon,
     match: (pathname) => pathname.startsWith("/v2/dashboard/depo"),
+  },
+  {
+    // READ-ONLY merged HRS + Contract view (desktop «از دیتابیس»).
+    href: "/dashboard/sync-users",
+    label: "کاربران همگام",
+    icon: UserRoundCheckIcon,
+    match: (pathname) => pathname.startsWith("/dashboard/sync-users"),
   },
 ];
 

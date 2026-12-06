@@ -11,6 +11,13 @@ export interface BarYAxisProps {
   showAllLabels?: boolean;
   /** Maximum number of labels to show. Default: 20 */
   maxLabels?: number;
+  /**
+   * Max width of one category label in px before it truncates. Default: 70.
+   * Must fit inside the chart's `margin.left`, which owns the label column.
+   */
+  labelMaxWidth?: number;
+  /** Label text size / weight, e.g. for long Persian category names. */
+  labelClassName?: string;
 }
 
 interface BarYAxisLabelProps {
@@ -18,6 +25,8 @@ interface BarYAxisLabelProps {
   y: number;
   bandHeight: number;
   isHovered: boolean;
+  maxWidth: number;
+  labelClassName: string;
 }
 
 function BarYAxisLabel({
@@ -25,6 +34,8 @@ function BarYAxisLabel({
   y,
   bandHeight,
   isHovered,
+  maxWidth,
+  labelClassName,
 }: BarYAxisLabelProps) {
   return (
     <div
@@ -41,12 +52,15 @@ function BarYAxisLabel({
             ? "var(--foreground)"
             : "var(--chart-label, var(--color-zinc-500))",
         }}
-        className={cn("truncate whitespace-nowrap text-right text-xs")}
+        className={cn(
+          "truncate whitespace-nowrap text-right text-xs",
+          labelClassName,
+        )}
         initial={{
           opacity: 0.7,
           color: "var(--chart-label, var(--color-zinc-500))",
         }}
-        style={{ maxWidth: 70 }}
+        style={{ maxWidth }}
         transition={{ duration: 0.15 }}
       >
         {label}
@@ -78,6 +92,8 @@ export function BarYAxis(props: BarYAxisProps) {
 const BarYAxisInner = memo(function BarYAxisInner({
   showAllLabels = true,
   maxLabels = 20,
+  labelMaxWidth = 70,
+  labelClassName = "",
   container,
 }: BarYAxisProps & { container: HTMLDivElement }) {
   const { margin, barScale, bandWidth, barXAccessor, data, hoveredBarIndex } =
@@ -129,6 +145,8 @@ const BarYAxisInner = memo(function BarYAxisInner({
           isHovered={hoveredBarIndex === item.index}
           key={`${item.label}-${item.y}`}
           label={item.label}
+          labelClassName={labelClassName}
+          maxWidth={labelMaxWidth}
           y={item.y}
         />
       ))}

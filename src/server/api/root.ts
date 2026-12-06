@@ -9,6 +9,7 @@ import { otpUserRouter } from "~/server/api/routers/otpuser";
 import { personnelRouter } from "~/server/api/routers/personnel";
 import { personnelPerformanceRouter } from "~/server/api/routers/personnel_performance";
 import { roleRouter } from "~/server/api/routers/role";
+import { syncUsersRouter } from "~/server/api/routers/sync-users";
 import { userRouter } from "~/server/api/routers/user";
 
 import { createCallerFactory, createTRPCRouter } from "~/server/api/trpc";
@@ -30,6 +31,7 @@ export const appRouter = createTRPCRouter({
   otpUser: otpUserRouter,
   bi: biRouter,
   monthWorkDays: monthWorkDaysRouter,
+  syncUsers: syncUsersRouter,
 });
 
 // export type definition of API

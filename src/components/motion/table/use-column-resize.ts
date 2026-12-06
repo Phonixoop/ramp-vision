@@ -1,11 +1,13 @@
 import {
   type PointerEvent as ReactPointerEvent,
   useCallback,
+  useEffect,
   useRef,
   useState,
 } from "react";
 
 import { capturePointer, releasePointer } from "~/components/motion/touch";
+import { readColumnWidths, writeColumnWidths } from "./column-width-storage";
 import type { HeaderCellRefs, TableColumn } from "./types";
 import { isRtlElement } from "./utils";
 
@@ -26,14 +28,23 @@ export function useColumnResize<T>({
   thRefs,
   minColumnWidth,
   onColumnResize,
+  storageKey,
 }: {
   orderedColumns: TableColumn<T>[];
   thRefs: HeaderCellRefs;
   minColumnWidth: number;
   onColumnResize?: (key: string, width: number) => void;
+  /** When set, widths are read from and written to localStorage. */
+  storageKey?: string;
 }) {
   const [widths, setWidths] = useState<Record<string, number>>({});
   const widthsRef = useRef<Record<string, number>>({});
+  /**
+   * Columns whose width the user chose (a drag, or a saved drag restored from
+   * storage). Auto-fitted widths are deliberately not tracked here: they may
+   * follow the data, while a chosen width must never be overwritten.
+   */
+  const manualKeysRef = useRef<Set<string>>(new Set());
   const resizeRef = useRef<{
     key: string;
     startX: number;
@@ -49,6 +60,52 @@ export function useColumnResize<T>({
     setWidths(next);
   }, []);
 
+  /**
+   * Adopt saved widths on mount. Anything already committed wins, so this can
+   * never undo a resize the user started before storage was read.
+   *
+   * The Table calls this hook before its own content-fit effect, so a saved
+   * width is in `widthsRef` by the time fitting runs and is not overwritten by
+   * a freshly measured one.
+   */
+  useEffect(() => {
+    if (!storageKey) return;
+    const saved = readColumnWidths(storageKey);
+    if (!saved) return;
+    for (const key of Object.keys(saved)) manualKeysRef.current.add(key);
+    commit({ ...saved, ...widthsRef.current });
+  }, [commit, storageKey]);
+
+  /**
+   * Apply content-fitted widths. Only auto columns are touched — a width the
+   * user chose always wins.
+   *
+   * `mode: "exact"` sets the measured width (first fit, or a re-fit once the
+   * real webfont has loaded), so a loose fallback-font measurement does not
+   * stick. `mode: "grow"` only widens, which is what later pages use: a column
+   * never shrinks under the user while they page through the grid, and long
+   * values on a later page still stop being truncated.
+   */
+  const applyFittedWidths = useCallback(
+    (fits: Record<string, number>, mode: "exact" | "grow" = "exact") => {
+      const next = { ...widthsRef.current };
+      let changed = false;
+      for (const [key, fit] of Object.entries(fits)) {
+        if (manualKeysRef.current.has(key)) continue;
+        if (!Number.isFinite(fit)) continue;
+        const width = Math.round(fit);
+        const shouldSet =
+          mode === "exact" ? next[key] !== width : (next[key] ?? 0) < width;
+        if (shouldSet) {
+          next[key] = width;
+          changed = true;
+        }
+      }
+      if (changed) commit(next);
+    },
+    [commit],
+  );
+
   const startResize = useCallback(
     (key: string, e: ReactPointerEvent) => {
       e.preventDefault();
@@ -59,9 +116,11 @@ export function useColumnResize<T>({
       const snapshot = { ...widthsRef.current };
       for (const column of orderedColumns) {
         if (snapshot[column.key] == null) {
-          const measured = thRefs.current[column.key]?.getBoundingClientRect()
-            .width;
-          snapshot[column.key] = measured ? Math.round(measured) : minColumnWidth;
+          const measured =
+            thRefs.current[column.key]?.getBoundingClientRect().width;
+          snapshot[column.key] = measured
+            ? Math.round(measured)
+            : minColumnWidth;
         }
       }
       const startWidth = snapshot[key] ?? minColumnWidth;
@@ -88,7 +147,10 @@ export function useColumnResize<T>({
       // sign flips it positive — dragging the inline-end edge outward always
       // grows the column, in both directions.
       const delta = (e.clientX - state.startX) * state.sign;
-      const width = Math.max(minColumnWidth, Math.round(state.startWidth + delta));
+      const width = Math.max(
+        minColumnWidth,
+        Math.round(state.startWidth + delta),
+      );
       state.lastWidth = width;
       commit({ ...widthsRef.current, [state.key]: width });
     },
@@ -100,10 +162,24 @@ export function useColumnResize<T>({
       const state = resizeRef.current;
       resizeRef.current = null;
       releasePointer(e.currentTarget, e.pointerId);
-      if (state) onColumnResize?.(state.key, state.lastWidth);
+      if (state) {
+        manualKeysRef.current.add(state.key);
+        onColumnResize?.(state.key, state.lastWidth);
+        // Persist at gesture end only: writing on every pointermove would hit
+        // localStorage hundreds of times per drag. Only user-chosen widths are
+        // saved, so auto-fit can keep following the data on later visits.
+        if (storageKey) {
+          const manual: Record<string, number> = {};
+          for (const key of manualKeysRef.current) {
+            const width = widthsRef.current[key];
+            if (width != null) manual[key] = width;
+          }
+          writeColumnWidths(storageKey, manual);
+        }
+      }
     },
-    [onColumnResize],
+    [onColumnResize, storageKey],
   );
 
-  return { widths, startResize, moveResize, endResize };
+  return { widths, applyFittedWidths, startResize, moveResize, endResize };
 }

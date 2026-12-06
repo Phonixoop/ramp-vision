@@ -26,6 +26,18 @@ goto :eof
 echo %RED%[ERROR]%NC% %~1
 goto :eof
 
+REM Resolve the branch env file that .env points at (NODE_ENV=dev -> .local,
+REM prod -> .prod) and export it. Compose's env_file: needs a concrete filename
+REM and cannot run our selector, so we resolve it here once.
+:resolve_env_file
+for /f "delims=" %%f in ('node scripts/env-file.mjs --print-file') do set "ENV_FILE=%%f"
+if "%ENV_FILE%"=="" (
+    call :print_error "Could not resolve the env file from .env"
+    exit /b 1
+)
+call :print_status "Using env file: %ENV_FILE%"
+goto :eof
+
 REM Function to check if Docker is running
 :check_docker
 docker info >nul 2>&1
@@ -53,9 +65,11 @@ REM Function to start production environment
 call :print_status "Starting production environment..."
 call :check_docker
 if errorlevel 1 exit /b 1
+call :resolve_env_file
+if errorlevel 1 exit /b 1
 call :check_ports
 
-docker-compose -f docker-compose.prod.yml --env-file .env up --build -d
+docker-compose -f docker-compose.prod.yml up --build -d
 call :print_success "Production environment started"
 call :print_status "Access the application at: http://localhost:3000"
 goto :eof
@@ -65,9 +79,11 @@ REM Function to start development environment
 call :print_status "Starting development environment..."
 call :check_docker
 if errorlevel 1 exit /b 1
+call :resolve_env_file
+if errorlevel 1 exit /b 1
 call :check_ports
 
-docker-compose -f docker-compose.dev.yml --env-file .env up --build -d
+docker-compose -f docker-compose.dev.yml up --build -d
 call :print_success "Development environment started"
 call :print_status "Access the application at: http://localhost:3000"
 goto :eof
