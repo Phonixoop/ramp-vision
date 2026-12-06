@@ -98,8 +98,8 @@ export function TableHeader<T>({
                     ? "ascending"
                     : "descending"
                   : column.sortable
-                    ? "none"
-                    : undefined
+                  ? "none"
+                  : undefined
               }
               data-drop={dragKey ? dropIndex === index : undefined}
               data-dropend={
@@ -116,24 +116,35 @@ export function TableHeader<T>({
                 "data-[dropend=true]:after:absolute data-[dropend=true]:after:inset-y-0 data-[dropend=true]:after:end-0 data-[dropend=true]:after:z-10 data-[dropend=true]:after:w-0.5 data-[dropend=true]:after:bg-accent",
               )}
             >
+              {/*
+               * The animate targets are the same whichever way `reduce` goes;
+               * only the transition changes. Motion resolves `useReducedMotion()`
+               * from a media query during the hydrating render, so branching on
+               * it here would put `scale: 1` in the server HTML and omit it on
+               * the client (or the reverse), which React reports as a hydration
+               * mismatch it will not patch. A zero-duration transition already
+               * gives reduced-motion users the state change without a movement.
+               */}
               <motion.div
-                className={cn("flex h-full items-center", alignFlex(column.align))}
+                className={cn(
+                  "flex h-full items-center",
+                  alignFlex(column.align),
+                )}
                 style={{ height: rowHeight }}
-                animate={
-                  reduce
-                    ? { opacity: isDragging ? 0.5 : 1 }
-                    : {
-                        scale: isDragging ? 1.04 : 1,
-                        opacity: isDragging ? 0.5 : 1,
-                      }
-                }
-                transition={SPRING_PRESS}
+                animate={{
+                  scale: isDragging ? 1.04 : 1,
+                  opacity: isDragging ? 0.5 : 1,
+                }}
+                transition={reduce ? { duration: 0 } : SPRING_PRESS}
               >
                 {reorderable ? (
                   <button
                     type="button"
                     aria-label={t("reorderColumn", {
-                      column: typeof column.header === "string" ? column.header : column.key,
+                      column:
+                        typeof column.header === "string"
+                          ? column.header
+                          : column.key,
                     })}
                     onPointerDown={(e) => onReorderStart(column.key, e)}
                     onPointerMove={onReorderMove}
@@ -166,7 +177,9 @@ export function TableHeader<T>({
                         opacity: active ? 1 : 0.3,
                       }}
                       transition={
-                        reduce ? { duration: 0 } : { duration: 0.18, ease: EASE_OUT }
+                        reduce
+                          ? { duration: 0 }
+                          : { duration: 0.18, ease: EASE_OUT }
                       }
                     >
                       <ChevronUp className="h-3 w-3" />
@@ -187,7 +200,10 @@ export function TableHeader<T>({
                 <button
                   type="button"
                   aria-label={t("resizeColumn", {
-                    column: typeof column.header === "string" ? column.header : column.key,
+                    column:
+                      typeof column.header === "string"
+                        ? column.header
+                        : column.key,
                   })}
                   tabIndex={-1}
                   onPointerDown={(e) => onResizeStart(column.key, e)}
@@ -198,7 +214,7 @@ export function TableHeader<T>({
                     // `end-0` = visual right in LTR, visual left in RTL: the
                     // trailing edge of the column in reading order, which is
                     // the edge the resize delta is measured against.
-                    "absolute top-0 end-0 h-full w-1.5 cursor-col-resize touch-none bg-transparent transition-colors hover:bg-accent/30",
+                    "absolute end-0 top-0 h-full w-1.5 cursor-col-resize touch-none bg-transparent transition-colors hover:bg-accent/30",
                     TOUCH_GESTURE_CLASS,
                   )}
                 />

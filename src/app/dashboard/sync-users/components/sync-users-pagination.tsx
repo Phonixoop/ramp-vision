@@ -19,7 +19,11 @@ type Slot =
   | { type: "page"; page: number }
   | { type: "ellipsis"; target: number; key: string };
 
-function pageSlots(page: number, pageCount: number, limit = MIDDLE_LIMIT): Slot[] {
+function pageSlots(
+  page: number,
+  pageCount: number,
+  limit = MIDDLE_LIMIT,
+): Slot[] {
   if (pageCount <= limit + 1) {
     return Array.from({ length: pageCount }, (_, index) => ({
       type: "page" as const,
@@ -111,7 +115,11 @@ export function SyncUsersPagination({
             className="h-7 cursor-pointer rounded-md border border-border-color/15 bg-transparent px-1.5 text-xs text-primary/75 outline-none transition-colors hover:bg-primary/5 focus-visible:ring-1 focus-visible:ring-accent/40"
           >
             {sizes.map((size) => (
-              <option key={size} value={size} className="bg-fourth text-primary">
+              <option
+                key={size}
+                value={size}
+                className="bg-fourth text-primary"
+              >
                 {num.format(size)}
               </option>
             ))}
@@ -162,7 +170,10 @@ export function SyncUsersPagination({
                   key={slot.key}
                   type="button"
                   aria-label={`پرش به صفحه ${num.format(slot.target)}`}
-                  className={cn(PAGE_BUTTON, "text-primary/35 hover:text-primary")}
+                  className={cn(
+                    PAGE_BUTTON,
+                    "text-primary/35 hover:text-primary",
+                  )}
                   onClick={() => go(slot.target)}
                 >
                   …

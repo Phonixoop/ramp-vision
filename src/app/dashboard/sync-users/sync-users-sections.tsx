@@ -64,7 +64,7 @@ export function SyncUsersTableSection({
 }) {
   // A failed read has nothing left to wait for: hand the table an empty
   // response so it paints its own empty state instead of an endless skeleton.
-  const skeletonData = isError ? EMPTY_SYNC_USERS_RESPONSE : (data ?? null);
+  const skeletonData = isError ? EMPTY_SYNC_USERS_RESPONSE : data ?? null;
 
   return (
     <div className="min-h-0 flex-1">

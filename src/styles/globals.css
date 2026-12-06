@@ -14,17 +14,48 @@
  *
  * Only applied where a page opts in with `.skullet-fill`.
  */
-.skullet-fill > [skullet-pane],
-.skullet-fill > [skullet-pane] > [skullet-reveal] {
+.skullet-fill > [skullet-pane] {
   display: flex;
   flex-direction: column;
   height: 100%;
   min-height: 0;
 }
 
-.skullet-fill > [skullet-pane] > [skullet-reveal] > * {
+.skullet-fill > [skullet-pane] > * {
   flex: 1 1 auto;
   min-height: 0;
+}
+
+/*
+ * Sheet entrance fade.
+ *
+ * Kept as CSS rather than Motion `initial`/`animate` props on purpose: a
+ * reduced-motion check resolves during the hydrating render, so a Motion
+ * `initial` gated on it puts one opacity in the server HTML and another on the
+ * client (`0.94` vs `1`), and React reports a hydration mismatch it will not
+ * patch. An animation declared here is resolved by the browser at paint time,
+ * so both renders produce byte-identical markup.
+ *
+ * `backwards` holds the first keyframe through the delay; the reduced-motion
+ * query drops it to an instant reveal instead of a fade.
+ */
+@keyframes linear-sheet-enter {
+  from {
+    opacity: 0.94;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.linear-sheet-enter {
+  animation: linear-sheet-enter 0.28s ease-out backwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .linear-sheet-enter {
+    animation: none;
+  }
 }
 
 html[data-theme="light"] {

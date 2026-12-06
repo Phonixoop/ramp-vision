@@ -40,7 +40,7 @@ export function SyncUsersColumnsMenu({
     <DropdownMenu>
       <DropdownMenuTrigger
         className={cn(
-          "inline-flex h-7 items-center gap-1.5 rounded-md border border-border-color/15 px-2 text-xs text-primary/65 transition-colors hover:bg-primary/5 hover:text-primary data-[state=open]:bg-primary/5 data-[state=open]:text-primary",
+          "inline-flex h-7 items-center gap-1.5 rounded-md border border-border-color/15 px-2 text-xs text-primary/65 transition-colors data-[state=open]:bg-primary/5 data-[state=open]:text-primary hover:bg-primary/5 hover:text-primary",
           className,
         )}
       >
@@ -52,7 +52,10 @@ export function SyncUsersColumnsMenu({
           </span>
         ) : null}
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-56 border border-border-color/15">
+      <DropdownMenuContent
+        align="start"
+        className="w-56 border border-border-color/15"
+      >
         <DropdownMenuLabel className="px-2 py-1.5 text-[11px] font-normal text-primary/45">
           نمایش ستون‌ها
         </DropdownMenuLabel>

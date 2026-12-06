@@ -56,7 +56,12 @@ function splitCsv(value: string | undefined): string[] {
     .filter(Boolean);
 }
 
-function clampInt(value: string | undefined, min: number, max: number, fallback: number) {
+function clampInt(
+  value: string | undefined,
+  min: number,
+  max: number,
+  fallback: number,
+) {
   const parsed = Number.parseInt(value ?? "", 10);
   if (!Number.isFinite(parsed)) return fallback;
   return Math.min(Math.max(parsed, min), max);
@@ -86,7 +91,9 @@ export function resolveSyncUsersUrlState(
         : "all",
     search: searchParams.search ?? "",
     page: clampInt(searchParams.page, 1, 1_000_000, 1),
-    pageSize: PAGE_SIZE_OPTIONS.includes(pageSize) ? pageSize : DEFAULT_PAGE_SIZE,
+    pageSize: PAGE_SIZE_OPTIONS.includes(pageSize)
+      ? pageSize
+      : DEFAULT_PAGE_SIZE,
     sort: searchParams.sort ?? "",
     dir: searchParams.dir === "desc" ? "desc" : "asc",
   };

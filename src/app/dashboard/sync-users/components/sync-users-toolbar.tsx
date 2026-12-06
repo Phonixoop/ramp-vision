@@ -157,7 +157,10 @@ function MonthPicker({
           onChange({ year: Number.parseInt(value, 10), page: 1 })
         }
       >
-        <SelectTrigger className={cn(PICKER_TRIGGER, "w-[88px]")} aria-label="سال">
+        <SelectTrigger
+          className={cn(PICKER_TRIGGER, "w-[88px]")}
+          aria-label="سال"
+        >
           <SelectValue />
         </SelectTrigger>
         <SelectContent
@@ -216,7 +219,7 @@ export function SyncUsersToolbar({
         </span>
       </div>
 
-      <div className="mx-1 h-5 w-px shrink-0 bg-border-color/15" aria-hidden />
+      <div className="bg-border-color/15 mx-1 h-5 w-px shrink-0" aria-hidden />
 
       <MonthPicker state={state} onChange={onFilterChange} />
 
@@ -281,9 +284,10 @@ export function SyncUsersToolbar({
               value={[STATE_TO_SOURCE[state.source]]}
               onChange={(next) =>
                 onFilterChange({
-                  source: SOURCE_TO_STATE[
-                    (next[0] as (typeof SOURCE_OPTIONS)[number]) ?? "همه"
-                  ],
+                  source:
+                    SOURCE_TO_STATE[
+                      (next[0] as (typeof SOURCE_OPTIONS)[number]) ?? "همه"
+                    ],
                   page: 1,
                 })
               }
@@ -315,11 +319,14 @@ export function SyncUsersToolbar({
       <div className="ms-auto flex min-w-0 items-center gap-2">
         <div className="hidden min-w-0 flex-col items-end leading-4 lg:flex">
           <span className="text-[11px] tabular-nums text-primary/55">
-            {total.toLocaleString("fa-IR")} ردیف — {formatMonthLabel(state.year, state.month)}
+            {total.toLocaleString("fa-IR")} ردیف —{" "}
+            {formatMonthLabel(state.year, state.month)}
           </span>
           <span className="truncate text-[10px] text-primary/30">
             {syncedAt
-              ? `آخرین همگام‌سازی: ${new Date(syncedAt).toLocaleTimeString("fa-IR")}`
+              ? `آخرین همگام‌سازی: ${new Date(syncedAt).toLocaleTimeString(
+                  "fa-IR",
+                )}`
               : "در حال همگام‌سازی…"}
           </span>
         </div>
@@ -348,7 +355,9 @@ export function SyncUsersToolbar({
           onClick={onExport}
           disabled={exporting}
         >
-          <DownloadIcon className={cn("size-3.5", exporting && "animate-pulse")} />
+          <DownloadIcon
+            className={cn("size-3.5", exporting && "animate-pulse")}
+          />
           خروجی Excel
         </button>
         <button type="button" className={ACTION_BTN} onClick={onReset}>

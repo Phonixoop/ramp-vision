@@ -1,20 +1,22 @@
 /**
- * Build-time sample rows for the users-sync skeletons.
+ * Build-time samples for the users-sync skeletons.
  *
  * Skullet draws a skeleton by measuring markup, not by guessing boxes: it
- * renders the content it is *about* to show, hides it, and paints a bar for
- * every line of text and a block for every badge, image and control. That means
- * the only way to land a bar exactly where a cell will be is to hand it a row
+ * renders the content it is *about to show*, hides it, and paints a bar for
+ * every line of text and a block for every badge, image and control. So the
+ * only way to land a bar exactly where a cell will be is to hand it a row
  * shaped exactly like `SyncUserListRow`.
  *
- * So the samples are generated from the same types the tRPC endpoint returns,
- * not hand-written JSON. `satisfies` keeps the generator honest when a field is
- * added or renamed, and the seeded PRNG makes the "random" values identical in
- * the server bundle and the browser bundle — a real `Math.random()` here would
- * hydrate a different skeleton on every request.
+ * Hence the generator below: samples are derived from the same types the tRPC
+ * endpoint returns rather than hand-written JSON, so a field added to a row
+ * shows up here as a type error instead of a silently misplaced skeleton. The
+ * seeded PRNG makes the "random" values identical in the server bundle and the
+ * browser bundle — `Math.random()` here would hydrate a different skeleton on
+ * every render, and an unstable sample also breaks skullet's own measurement
+ * diffing.
  *
- * Everything below is synthetic: names, national codes and phone numbers are
- * generated, never copied from the HRS or contract databases.
+ * Everything is synthetic: names, national codes and phone numbers are
+ * generated, never copied out of the HRS or contract databases.
  */
 import type {
   PresenceTrendPoint,
@@ -217,6 +219,7 @@ export const SAMPLE_SYNC_USER_ROWS: SyncUserListRow[] = Array.from(
   { length: SAMPLE_ROW_COUNT },
   (_, index) => createSampleRow(createRandom(0x5eed + index * 7919), index),
 );
+
 /**
  * The full `syncUsers.list` payload, so the KPI strip and the four chart cards
  * can be measured from the same sample the table uses. `total` is larger than

@@ -84,16 +84,23 @@ export function LinearShell({
       )}
     >
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col pb-8 pe-1 ps-2 pt-2">
+        {/*
+         * The entrance fade is CSS (`linear-sheet-enter`), not Motion props.
+         * `useReducedMotion()` reads the media query through `useState()`, so on
+         * a machine with reduced motion on it resolves to `true` during the
+         * hydrating render while the server rendered the animated branch —
+         * `opacity: 0.94` in the HTML vs `opacity: 1` on the client, which React
+         * refuses to patch. A CSS animation is decided by the browser at paint
+         * time, so both renders emit identical markup.
+         *
+         * `layout` stays in Motion because it never reaches the DOM until after
+         * hydration (the projection styles are applied in a layout effect).
+         */}
         <motion.main
           dir="rtl"
           layout={!reduceMotion && !isNarrow}
-          initial={reduceMotion ? false : { opacity: 0.94 }}
-          animate={{ opacity: 1 }}
-          transition={{
-            layout: SPRING,
-            opacity: { duration: 0.28, ease: "easeOut" },
-          }}
-          className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border-color/10 bg-third"
+          transition={{ layout: SPRING }}
+          className="linear-sheet-enter relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border-color/10 bg-third"
         >
           {children}
         </motion.main>
@@ -123,10 +130,7 @@ export function LinearShell({
         className={cn("hidden shrink-0 md:block", heightClassName)}
         style={{ width: sidebarWidth }}
       >
-        <LinearSidebar
-          collapsed={collapsed}
-          onCollapsedChange={setCollapsed}
-        />
+        <LinearSidebar collapsed={collapsed} onCollapsedChange={setCollapsed} />
       </div>
 
       <AnimatePresence>
