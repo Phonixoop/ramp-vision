@@ -28,8 +28,6 @@ export type ColumnPreferenceState = {
   hidden: string[];
 };
 
-const EMPTY_STATE: ColumnPreferenceState = { order: [], hidden: [] };
-
 function storageKeyFor(key: string): string {
   return `${STORAGE_PREFIX}${key}`;
 }
@@ -185,20 +183,33 @@ export type UseColumnPreferencesOptions = {
   allKeys: string[];
   /** Columns the table must never hide. */
   lockedKeys?: string[];
+  /**
+   * Which columns start hidden on a first visit (nothing stored yet). The
+   * table's own default, not a user choice — "show all" still reveals them.
+   */
+  defaultHidden?: string[];
 };
 
 export function useColumnPreferences({
   storageKey,
   allKeys,
   lockedKeys = [],
+  defaultHidden = [],
 }: UseColumnPreferencesOptions) {
-  const [state, setState] = useState<ColumnPreferenceState>(EMPTY_STATE);
+  // The default is the pre-hydration state, so a page with hidden-by-default
+  // columns renders them hidden on the server too and the grid never flashes
+  // every column before adopting the preference.
+  const [state, setState] = useState<ColumnPreferenceState>(() => ({
+    order: [],
+    hidden: defaultHidden,
+  }));
   const [hydrated, setHydrated] = useState(false);
   const allKeysSignature = allKeys.join("\u0000");
   const lockedSignature = lockedKeys.join("\u0000");
+  const defaultHiddenSignature = defaultHidden.join("\u0000");
 
-  // Read once on mount (client-only) so the first render matches the server
-  // HTML; the stored preference is adopted on the second pass.
+  // Read once on mount (client-only); a stored preference wins over the
+  // default above on the second pass.
   useEffect(() => {
     if (storageKey) {
       const stored = readStored(storageKey);
@@ -274,7 +285,12 @@ export function useColumnPreferences({
     [allKeysSignature, lockedSignature],
   );
 
-  const reset = useCallback(() => setState(EMPTY_STATE), []);
+  const reset = useCallback(
+    // "Restore default" means the table's default, which may hide columns.
+    () => setState({ order: [], hidden: defaultHidden }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [defaultHiddenSignature],
+  );
 
   return {
     order: resolved.order,

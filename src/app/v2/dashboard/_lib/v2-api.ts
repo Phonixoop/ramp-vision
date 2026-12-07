@@ -236,12 +236,30 @@ export type DepoOptionsResponse = {
   caseTypes: string[];
 };
 
-export function useDepoOptions(): UseQueryResult<DepoOptionsResponse> {
+/**
+ * Depo filter facets, scoped to `query`.
+ *
+ * The lists are faceted: each one reflects every *other* active filter plus the
+ * selected period, so a dropdown can never offer a value the current selection
+ * cannot produce. That is why this needs the query — the response is now a
+ * function of the filters, not a constant per permission set.
+ */
+export function useDepoOptions(
+  query: DepoTableQuery | null,
+): UseQueryResult<DepoOptionsResponse> {
   return useQuery({
-    queryKey: ["v2", "depo-options"],
+    queryKey: ["v2", "depo-options", query],
     queryFn: ({ signal }) =>
-      getJson<DepoOptionsResponse>(`${BASE}/depo/options`, new URLSearchParams(), signal),
-    // Facets change only when the nightly load does.
-    staleTime: 5 * 60_000,
+      getJson<DepoOptionsResponse>(
+        `${BASE}/depo/options`,
+        toSearchParams(query!),
+        signal,
+      ),
+    enabled: Boolean(query),
+    // Keep the previous lists on screen while the new filter's facets load:
+    // emptying a dropdown mid-edit reads as "no options" rather than "loading".
+    placeholderData: keepPreviousData,
+    // Facets only change when the nightly load or the filters do.
+    staleTime: 60_000,
   });
 }

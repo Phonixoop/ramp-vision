@@ -177,6 +177,15 @@ export type DepoTableResponse = {
   total: number;
   page: number;
   pageSize: number;
+  /**
+   * The day the per-row `DepoCount` stock was read from.
+   *
+   * Rows aggregate the *selected* range for entries/capacity, but depo is a
+   * point-in-time measure. For a closed month this day is the anchor in the
+   * *next* month, so the client must be able to say which day the stock
+   * belongs to instead of labelling the whole row with it.
+   */
+  depoDate: string | null;
 };
 
 /**

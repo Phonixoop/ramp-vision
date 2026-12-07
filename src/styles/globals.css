@@ -75,9 +75,13 @@ html[data-theme="light"] {
    * Skullet draws its skeleton bones from these two. Keeping them in the
    * theme blocks means a skeleton follows the `data-theme` the user picked
    * instead of `prefers-color-scheme`, and needs no provider to switch.
+   *
+   * The highlight is deliberately faint (2%): it is the shimmer sweeping over
+   * the bones, and anything stronger reads as a gradient rather than a loading
+   * state on the dark sheet.
    */
   --skullet-base: rgb(8 12 10 / 0.09);
-  --skullet-highlight: rgb(255 255 255 / 0.55);
+  --skullet-highlight: rgb(255 255 255 / 0.02);
 }
 
 html[data-theme="dark"] {
@@ -94,7 +98,8 @@ html[data-theme="dark"] {
   /* --accent: 76, 170, 136; */
   --accent: 51, 113, 90;
   --skullet-base: rgb(244 246 245 / 0.09);
-  --skullet-highlight: rgb(255 255 255 / 0.1);
+  /* Same 2% shimmer as light mode — see the note above. */
+  --skullet-highlight: rgb(255 255 255 / 0.02);
 }
 
 /* backup */

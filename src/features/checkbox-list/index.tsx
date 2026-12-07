@@ -72,6 +72,13 @@ type SelectControlledProps = {
   withSelectAll?: boolean;
   singleSelect?: boolean;
   itemsPerPage?: number;
+  /**
+   * Let the trigger fill its container instead of capping at 300px.
+   *
+   * Used by toolbar fields: their column is already a deliberate width, so the
+   * cap only made the inputs needlessly narrow.
+   */
+  fullWidth?: boolean;
 };
 
 export function SelectControlled({
@@ -83,6 +90,7 @@ export function SelectControlled({
   withSelectAll = false,
   singleSelect = false,
   itemsPerPage = 50,
+  fullWidth = false,
 }: SelectControlledProps) {
   const useIsomorphicLayoutEffect =
     typeof window !== "undefined" ? useLayoutEffect : useEffect;
@@ -202,7 +210,12 @@ export function SelectControlled({
         className,
       )}
     >
-      <div className="relative flex w-full min-w-0 max-w-[300px] items-center gap-2">
+      <div
+        className={cn(
+          "relative flex w-full min-w-0 items-center gap-2",
+          fullWidth ? "max-w-full" : "max-w-[300px]",
+        )}
+      >
         <MultiSelect
           singleSelect={singleSelect}
           values={optimisticValues}

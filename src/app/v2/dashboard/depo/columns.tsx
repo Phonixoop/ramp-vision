@@ -48,40 +48,94 @@ function statusLabel(value: number): { label: string; tone: string } {
 }
 
 /**
- * `بازه گزارش` — the actual date a row's numbers belong to.
+ * `بازه گزارش` — the period a row's entry/capacity numbers belong to.
  *
- * Every row carries `Start_Date` as a concrete day (`getDepoTable` sets it to
- * the snapshot day in monthly mode), so this column never invents a label: it
- * shows the real day and, for a month/week selection, says which month that day
- * belongs to. That is what prevents a monthly view from reading as "this month
- * has data" when the snapshot actually came from the last loaded day.
+ * A row's `Start_Date` is the day the depo *stock* was read from, not the
+ * selected period: for a closed month the anchor lands on the 1st/2nd of the
+ * next month. Labelling the row with that day made an آبان filter read as
+ * «۱ آذر ۱۴۰۵» even though entries and capacity were summed over آبان. The
+ * label therefore comes from the selection, and the snapshot day is shown as a
+ * second line only when it falls outside that selection.
  */
-function ReportPeriodCell({
-  date,
-  period,
-}: {
-  date: string | null | undefined;
-  period: "روزانه" | "هفتگی" | "ماهانه";
-}) {
-  if (!date) return <span className="text-primary/30">—</span>;
+function monthLabel(date: string): string | null {
+  const [year, month] = date.split("/");
+  const name = MONTH_NAMES_FA[Number(month) - 1];
+  if (!year || !name) return null;
+  return `${name} ${toPersianDigits(year)}`;
+}
 
-  const formatted = formatJalaliDateFa(date);
-  if (period === "روزانه") {
-    return <span className="tabular-nums text-primary/80">{formatted}</span>;
+/** The selected period as text, or `null` when the URL has no usable dates. */
+function reportPeriodLabel(
+  period: "روزانه" | "هفتگی" | "ماهانه",
+  dates: string[],
+): string | null {
+  const clean = dates.filter((date) => /^\d{4}\/\d{2}\/\d{2}$/.test(date));
+  if (!clean.length) return null;
+
+  if (period === "ماهانه") {
+    const months = [...new Set(clean.map((date) => date.slice(0, 7)))].sort();
+    const first = months[0]!;
+    const last = months[months.length - 1]!;
+    if (months.length === 1) return monthLabel(`${first}/01`);
+
+    const firstLabel = monthLabel(`${first}/01`);
+    const lastLabel = monthLabel(`${last}/01`);
+    if (!firstLabel || !lastLabel) return null;
+
+    // Same year: name it once («مهر تا آبان ۱۴۰۵») instead of twice.
+    if (first.slice(0, 4) === last.slice(0, 4)) {
+      const firstName = MONTH_NAMES_FA[Number(first.slice(5, 7)) - 1];
+      if (firstName) return `${firstName} تا ${lastLabel}`;
+    }
+    return `${firstLabel} تا ${lastLabel}`;
   }
 
-  const [year, month] = date.split("/");
-  const monthName = MONTH_NAMES_FA[Number(month) - 1];
-  const monthLabel =
-    monthName && year ? `${monthName} ${toPersianDigits(year)}` : null;
+  const sorted = [...new Set(clean)].sort();
+  if (sorted.length === 1) return formatJalaliDateFa(sorted[0]);
+  return `${formatJalaliDateFa(sorted[0])} تا ${formatJalaliDateFa(sorted[sorted.length - 1])}`;
+}
+
+/** Whether `date` sits inside what the selected period covers. */
+function isDateInPeriod(
+  date: string,
+  period: "روزانه" | "هفتگی" | "ماهانه",
+  dates: string[],
+): boolean {
+  const clean = dates.filter((value) => /^\d{4}\/\d{2}\/\d{2}$/.test(value));
+  if (!clean.length) return false;
+
+  // Monthly groups by `YYYY/MM`; daily/weekly are inclusive day ranges.
+  if (period === "ماهانه") {
+    return clean.some((value) => value.slice(0, 7) === date.slice(0, 7));
+  }
+
+  const sorted = [...clean].sort();
+  return date >= sorted[0]! && date <= sorted[sorted.length - 1]!;
+}
+
+function ReportPeriodCell({
+  label,
+  snapshotDate,
+}: {
+  label: string;
+  /** Depo stock day, when it lies outside the selected period. */
+  snapshotDate: string | null;
+}) {
+  const snapshotLabel = snapshotDate ? formatJalaliDateFa(snapshotDate) : null;
 
   return (
-    <span className="flex flex-col items-start leading-4">
-      <span className="tabular-nums text-primary/80">{formatted}</span>
-      {monthLabel ? (
+    <span
+      className="flex flex-col items-start leading-4"
+      title={
+        snapshotLabel
+          ? `ورودی و رسیدگی برای ${label} محاسبه شده‌اند؛ موجودی دپو از روز ${snapshotLabel} است.`
+          : undefined
+      }
+    >
+      <span className="tabular-nums text-primary/80">{label}</span>
+      {snapshotLabel ? (
         <span className="text-[10px] text-primary/40">
-          {period === "هفتگی" ? "هفته در " : "ماه "}
-          {monthLabel}
+          موجودی دپو: {snapshotLabel}
         </span>
       ) : null}
     </span>
@@ -120,11 +174,17 @@ export type BuildDepoColumnsOptions = {
   /** Daily rows still in flight, so cells can pulse instead of reading "—". */
   coverageLoading?: boolean;
   /**
-   * Selected period. A monthly row aggregates a whole month but its
-   * `Start_Date` is the *anchor day* the snapshot came from, so the report
-   * column shows both and never claims a bare month name.
+   * Selected period. A monthly row aggregates a whole month; the report column
+   * labels it with the selection, never with the depo snapshot day.
    */
   period?: "روزانه" | "هفتگی" | "ماهانه";
+  /** Dates currently selected in the toolbar (`YYYY/MM/DD`, Jalali). */
+  dates?: string[];
+  /**
+   * `/depo/table`'s `depoDate` — the day the per-row depo stock was read from.
+   * Shown under the report label when it falls outside the selection.
+   */
+  snapshotDate?: string | null;
 };
 
 export function buildDepoColumns({
@@ -133,10 +193,21 @@ export function buildDepoColumns({
   onPickDay,
   coverageLoading = false,
   period = "روزانه",
+  dates = [],
+  snapshotDate = null,
 }: BuildDepoColumnsOptions = {}): DepoColumn[] {
   const number = (value: number) => (
     <span className="tabular-nums">{num.format(value)}</span>
   );
+
+  // Computed once: every row shares the same selected period, and the same depo
+  // snapshot day. Rows falling back to their own `Start_Date` only happens when
+  // the URL carries no valid dates (e.g. a hand-written link).
+  const periodLabel = reportPeriodLabel(period, dates);
+  const stockOutsideSelection =
+    snapshotDate && !isDateInPeriod(snapshotDate, period, dates)
+      ? snapshotDate
+      : null;
 
   return [
     {
@@ -212,9 +283,13 @@ export function buildDepoColumns({
       header: "بازه گزارش",
       width: "140px",
       // The server sorts on aggregated row columns only; this key is derived.
-      cell: (row) => (
-        <ReportPeriodCell date={row.Start_Date} period={period} />
-      ),
+      cell: (row) => {
+        const label = periodLabel ?? formatJalaliDateFa(row.Start_Date);
+        if (!label) return <span className="text-primary/30">—</span>;
+        return (
+          <ReportPeriodCell label={label} snapshotDate={stockOutsideSelection} />
+        );
+      },
     },
     {
       key: "DepoCount",

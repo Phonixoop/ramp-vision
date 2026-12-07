@@ -104,7 +104,9 @@ export function DepoClient({ searchParams }: DepoClientProps) {
   const tableQuery = useDepoTable(query);
   const chartsQuery = useDepoCharts(query);
   const estimateQuery = useDepoEstimate(query);
-  const optionsQuery = useDepoOptions();
+  // Scoped to the active filters on purpose: a dropdown must not offer a value
+  // the current selection cannot produce (see `getDepoOptions`).
+  const optionsQuery = useDepoOptions(query);
   // A single day needs no expansion: the row already is that day. Monthly and
   // weekly collapse several days into one row, which is where the coverage
   // column earns its place.
@@ -143,15 +145,19 @@ export function DepoClient({ searchParams }: DepoClientProps) {
         onPickDay: handlePickDay,
         coverageLoading: showCoverage && dailyQuery.isFetching,
         period: params.period,
+        dates: params.dates,
+        snapshotDate: tableQuery.data?.depoDate ?? null,
       }),
     [
       params.page,
       params.pageSize,
       params.period,
+      params.dates,
       coverage,
       handlePickDay,
       showCoverage,
       dailyQuery.isFetching,
+      tableQuery.data?.depoDate,
     ],
   );
 
@@ -280,7 +286,7 @@ export function DepoClient({ searchParams }: DepoClientProps) {
               <Table<DepoTableRow>
                 data={rows}
                 columns={columns}
-                columnOrder={visibleKeys}
+                columnOrder={columnOrder}
                 getRowId={depoRowId}
                 sort={sorting}
                 onSortChange={handleSortChange}

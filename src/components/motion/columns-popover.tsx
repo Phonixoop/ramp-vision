@@ -6,10 +6,11 @@
  * `{ order, hidden }` state, and gets the next state back. Visibility is a
  * client preference, not a filter — nothing here touches the URL.
  *
- * The list shows *every* column (hidden ones too, unchecked), so a hidden column
- * can be dragged to the place it should reappear in; the table receives the same
- * full order as `columnOrder` instead of keeping a private one. Columns the
- * table cannot hide (a positional row number, the person's name) are marked
+ * Behaviour follows the original: checked columns are listed first in display
+ * order, hidden ones follow below, and a row is dragged by its grip to move the
+ * column. The order the panel reports is what the table renders (`columnOrder`),
+ * so the popover and a header drag agree instead of keeping two orders. Columns
+ * the table cannot hide (a positional row number, the person's name) are marked
  * `locked`: always checked, no drag handle.
  */
 "use client";
@@ -66,8 +67,20 @@ export type ColumnsPopoverProps = ColumnsPanelProps & {
 /** Shared across panel + popover so outside-click does not dismiss mid-drag. */
 let columnsDragging = false;
 
-function selectedInOrder(order: string[], visibleSet: Set<string>): string[] {
-  return order.filter((key) => visibleSet.has(key));
+/**
+ * Panel list order, matching the original component: shown columns first in
+ * their display order, then the hidden ones. A hidden column therefore parks at
+ * the bottom and moves up to the end of the shown group when it is checked.
+ */
+function buildDisplayOrder(
+  order: string[],
+  visibleKeys: string[],
+): string[] {
+  const visibleSet = new Set(visibleKeys);
+  return [
+    ...order.filter((key) => visibleSet.has(key)),
+    ...order.filter((key) => !visibleSet.has(key)),
+  ];
 }
 
 type ColumnReorderItemProps = {
@@ -148,8 +161,12 @@ function ColumnReorderItem({
         <span
           className={cn(
             "flex size-4 shrink-0 items-center justify-center rounded-[3px] border transition-colors",
+            // `--primary` fill with `--secondary` ink inverts per theme (the
+            // same pairing `motion/checkbox` uses). `--secbuttn` cannot be the
+            // fill here: in this palette it is the panel's own `--fourth`
+            // colour, so the box would vanish and the tick with it.
             checked
-              ? "border-secbuttn bg-secbuttn text-secondary"
+              ? "border-primary bg-primary text-secondary"
               : "border-primary/30 bg-transparent",
           )}
           aria-hidden
@@ -174,9 +191,14 @@ export function ColumnsPanel({
 }: ColumnsPanelProps) {
   const byKey = new Map(columns.map((column) => [column.key, column]));
   const visibleSet = new Set(visibleKeys);
+  const allKeys = columns.map((column) => column.key);
+  const allKeysSignature = allKeys.join("\u0000");
 
   const [displayOrder, setDisplayOrder] = useState(() =>
-    order.length > 0 ? order : columns.map((column) => column.key),
+    buildDisplayOrder(
+      order.length > 0 ? order : allKeys,
+      visibleKeys,
+    ),
   );
   const isDraggingRef = useRef(false);
   const orderRef = useRef(displayOrder);
@@ -186,24 +208,33 @@ export function ColumnsPanel({
   // disappearing with the period) without fighting an in-flight drag.
   useEffect(() => {
     if (isDraggingRef.current) return;
-    const external = order.length > 0 ? order : columns.map((c) => c.key);
+    const external = buildDisplayOrder(
+      order.length > 0 ? order : allKeys,
+      visibleKeys,
+    );
     setDisplayOrder((prev) =>
       prev.join("\u0000") === external.join("\u0000") ? prev : external,
     );
-  }, [order, columns]);
+    // The key list is compared by content: callers rebuild these arrays.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [order, visibleKeys, allKeysSignature]);
 
-  function commit(nextOrder: string[], nextVisibleSet: Set<string>) {
-    const nextVisible = selectedInOrder(nextOrder, nextVisibleSet);
+  /**
+   * Report the panel's arrangement. Only the visible half is authoritative
+   * (that is the order the table renders); hidden columns keep their relative
+   * order below it, exactly like the original panel.
+   */
+  function publish(nextDisplay: string[], nextVisibleSet: Set<string>) {
+    const visible = nextDisplay.filter((key) => nextVisibleSet.has(key));
+    const hidden = nextDisplay.filter((key) => !nextVisibleSet.has(key));
+    const nextOrder = [...visible, ...hidden];
     if (
       nextOrder.join("\u0000") === order.join("\u0000") &&
-      nextVisible.join("\u0000") === visibleKeys.join("\u0000")
+      visible.join("\u0000") === visibleKeys.join("\u0000")
     ) {
       return;
     }
-    onChange({
-      order: nextOrder,
-      hidden: nextOrder.filter((key) => !nextVisibleSet.has(key)),
-    });
+    onChange({ order: nextOrder, hidden });
   }
 
   function handleReorder(nextDisplay: string[]) {
@@ -218,7 +249,7 @@ export function ColumnsPanel({
   function handleDragEnd() {
     isDraggingRef.current = false;
     columnsDragging = false;
-    commit(orderRef.current, visibleSet);
+    publish(orderRef.current, visibleSet);
   }
 
   function toggleColumn(option: ColumnOption, checked: boolean) {
@@ -226,11 +257,11 @@ export function ColumnsPanel({
     const nextVisible = new Set(visibleSet);
     if (checked) nextVisible.add(option.key);
     else nextVisible.delete(option.key);
-    commit(displayOrder, nextVisible);
+    publish(displayOrder, nextVisible);
   }
 
   function showAll() {
-    commit(displayOrder, new Set(displayOrder));
+    publish(displayOrder, new Set(displayOrder));
   }
 
   return (
@@ -292,28 +323,20 @@ export function ColumnsPopover({
   defaultCount,
   className,
 }: ColumnsPopoverProps) {
-  const visible = new Set(visibleKeys);
-  const hiddenCount = columns.filter(
-    (column) => !column.locked && !visible.has(column.key),
-  ).length;
-
   return (
     <Popover>
       <PopoverTrigger asChild>
         <button
           type="button"
           className={cn(
-            "border-border-color/15 text-primary/70 hover:bg-primary/5 hover:text-primary inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-xs transition-colors data-[state=open]:bg-primary/5 data-[state=open]:text-primary",
+            // Kept identical to the original component: a plain bordered
+            // trigger with no count badge — the panel itself is the report.
+            "border-border-color text-primary/70 hover:bg-primary/5 hover:text-primary inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-xs transition-colors",
             className,
           )}
         >
           <Columns3Icon className="size-3.5" />
           ستون‌ها
-          {hiddenCount > 0 ? (
-            <span className="bg-primary/10 text-primary/70 rounded-full px-1.5 text-[10px] tabular-nums">
-              {hiddenCount.toLocaleString("fa-IR")}
-            </span>
-          ) : null}
         </button>
       </PopoverTrigger>
       <PopoverContent

@@ -7,6 +7,9 @@
  *   npm start          # same rule, so a prod build can be started locally
  *   npm run db:push    # prisma reads the same selection instead of always .env
  *
+ * `start` gets the same port preflight as `npm run dev` (see
+ * `port-preflight.mjs`); `build` and `db:push` listen on nothing and skip it.
+ *
  * The selection logic lives in `env-file.mjs` and is identical to the dev
  * launcher's; the only difference is that this wrapper has no dev-server
  * concerns (argument guessing, Windows tree kill).
@@ -26,6 +29,7 @@
 import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import { loadAppEnv, root } from "./env-file.mjs";
+import { preflightPort, resolvePort } from "./port-preflight.mjs";
 
 const require = createRequire(import.meta.url);
 
@@ -73,7 +77,35 @@ if (selection.loaded) {
 
 const binPath = require.resolve(modulePath);
 
-const child = spawn(process.execPath, [binPath, ...toArgv(rest)], {
+/**
+ * `next start` listens too, so it gets the same port guard as `npm run dev`.
+ * `build` and `db:push` take no port, and probing 3000 for them would be noise.
+ */
+const LISTENS = new Set(["start"]);
+const forward = [...toArgv(rest)];
+
+if (LISTENS.has(command)) {
+  const { port, changed } = await preflightPort({
+    port: resolvePort(forward),
+    projectRoot: root,
+    command,
+  });
+  if (changed) {
+    // An explicit flag wins over process.env, so the old one is replaced.
+    for (let index = 0; index < forward.length; index += 1) {
+      if (forward[index] === "-p" || forward[index] === "--port") {
+        forward.splice(index, 2);
+        index -= 1;
+      } else if (/^(--port=|-p)\d/.test(forward[index])) {
+        forward.splice(index, 1);
+        index -= 1;
+      }
+    }
+    forward.push("-p", String(port));
+  }
+}
+
+const child = spawn(process.execPath, [binPath, ...forward], {
   cwd: root,
   stdio: "inherit",
   env: process.env,

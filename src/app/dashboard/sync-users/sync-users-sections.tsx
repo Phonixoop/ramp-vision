@@ -14,7 +14,8 @@
 "use client";
 
 import { useMemo } from "react";
-import { Skeleton, SkeletonBox } from "skullet/react";
+import { smart, type RevealSpec } from "skullet";
+import { Skeleton, SkeletonBox, SkulletProvider } from "skullet/react";
 
 import { Table } from "~/components/motion/table";
 import type { SortState, TableColumn } from "~/components/motion/table";
@@ -49,16 +50,37 @@ const TABLE_LABELS = {
   empty: "داده‌ای برای این فیلتر یافت نشد",
 };
 
+/**
+ * How content replaces its skeleton: skullet's `smart` timing, with a blur on
+ * the way in.
+ *
+ * `enter` is where each arriving piece starts from, layered on top of the
+ * opacity fade. Spreading `smart` keeps its decisions — no skeleton at all for
+ * a load under 150ms, a quick crossfade on refetch, small content in one piece,
+ * rows and cards in sequence — and only adds the filter. `filter` is one of the
+ * properties skullet accepts in `enter` because it never changes layout, and
+ * the whole reveal is skipped under `prefers-reduced-motion`.
+ */
+const REVEAL: RevealSpec = {
+  ...smart,
+  enter: { filter: "blur(6px)" },
+};
+
 export function SyncUsersTableSection({
   data,
   isError,
   columns,
+  columnOrder,
+  onColumnOrderChange,
   sort,
   onSortChange,
 }: {
   data: SyncUsersListResponse | undefined;
   isError: boolean;
   columns: TableColumn<SyncUserListRow>[];
+  /** Full column order from the column panel; hidden keys are skipped. */
+  columnOrder?: string[];
+  onColumnOrderChange?: (keys: string[]) => void;
   sort: SortState | null;
   onSortChange: (next: SortState | null) => void;
 }) {
@@ -67,56 +89,60 @@ export function SyncUsersTableSection({
   const skeletonData = isError ? EMPTY_SYNC_USERS_RESPONSE : data ?? null;
 
   return (
-    <div className="min-h-0 flex-1">
-      <Skeleton
-        // The sheet gives this box a definite height, so `skullet-fill` lets
-        // the measured ghost stretch to it through plain CSS — the skeleton
-        // then has exactly the grid's viewport on the server render too, with
-        // no measurement pass or layout shift on the way in.
-        // `overflow-hidden` clips the rows the virtualizer laid out past the
-        // viewport (skullet's bone layer is `overflow: visible` by default).
-        className="skullet-fill h-full overflow-hidden"
-        data={skeletonData}
-        id="sync-users-table"
-        label="در حال خواندن فهرست کاربران"
-        sample={SAMPLE_SYNC_USERS_RESPONSE}
-      >
-        {(response) => (
-          <Table<SyncUserListRow>
-            className="h-full rounded-xl"
-            columns={columns}
-            // The ghost scrolls inside the same flex viewport as the finished
-            // grid, so the virtualizer renders the rows that will be visible.
-            data={response.rows}
-            emptyState={
-              isError
-                ? "خواندن از دیتابیس‌ها ناموفق بود."
-                : "داده‌ای برای این فیلتر یافت نشد."
-            }
-            // Widths are a per-browser preference, so they live in
-            // localStorage under this key instead of the URL: they survive
-            // navigation/reload without making shared links opinionated.
-            columnWidthsStorageKey="sync-users"
-            // Start every column at the width of its longest visible value
-            // (or its header) so nothing arrives truncated. The ghost fits to
-            // the sample rows with this same flag, so the skeleton already
-            // has the grid's widths and the reveal only ever grows a column.
-            fitToContent
-            getRowId={(row) => row.id}
-            estimateViewportHeight={ESTIMATED_VIEWPORT_HEIGHT}
-            labels={TABLE_LABELS}
-            manualSorting
-            minColumnWidth={64}
-            onSortChange={onSortChange}
-            overscan={12}
-            reorderable
-            resizable
-            rowHeight={ROW_HEIGHT}
-            sort={sort}
-          />
-        )}
-      </Skeleton>
-    </div>
+    <SkulletProvider reveal={REVEAL}>
+      <div className="min-h-0 flex-1">
+        <Skeleton
+          // The sheet gives this box a definite height, so `skullet-fill` lets
+          // the measured ghost stretch to it through plain CSS — the skeleton
+          // then has exactly the grid's viewport on the server render too, with
+          // no measurement pass or layout shift on the way in.
+          // `overflow-hidden` clips the rows the virtualizer laid out past the
+          // viewport (skullet's bone layer is `overflow: visible` by default).
+          className="skullet-fill h-full overflow-hidden"
+          data={skeletonData}
+          id="sync-users-table"
+          label="در حال خواندن فهرست کاربران"
+          sample={SAMPLE_SYNC_USERS_RESPONSE}
+        >
+          {(response) => (
+            <Table<SyncUserListRow>
+              className="h-full rounded-xl"
+              columns={columns}
+              columnOrder={columnOrder}
+              // The ghost scrolls inside the same flex viewport as the finished
+              // grid, so the virtualizer renders the rows that will be visible.
+              data={response.rows}
+              emptyState={
+                isError
+                  ? "خواندن از دیتابیس‌ها ناموفق بود."
+                  : "داده‌ای برای این فیلتر یافت نشد."
+              }
+              // Widths are a per-browser preference, so they live in
+              // localStorage under this key instead of the URL: they survive
+              // navigation/reload without making shared links opinionated.
+              columnWidthsStorageKey="sync-users"
+              // Start every column at the width of its longest visible value
+              // (or its header) so nothing arrives truncated. The ghost fits to
+              // the sample rows with this same flag, so the skeleton already
+              // has the grid's widths and the reveal only ever grows a column.
+              fitToContent
+              getRowId={(row) => row.id}
+              estimateViewportHeight={ESTIMATED_VIEWPORT_HEIGHT}
+              labels={TABLE_LABELS}
+              manualSorting
+              minColumnWidth={64}
+              onColumnOrderChange={onColumnOrderChange}
+              onSortChange={onSortChange}
+              overscan={12}
+              reorderable
+              resizable
+              rowHeight={ROW_HEIGHT}
+              sort={sort}
+            />
+          )}
+        </Skeleton>
+      </div>
+    </SkulletProvider>
   );
 }
 
@@ -217,15 +243,17 @@ export function SyncUsersAnalysisSection({
   trendError: boolean;
 }) {
   return (
-    <div className="flex flex-col gap-2">
-      <SyncUsersKpiSection isError={isError} list={list} trend={trend} />
-      <SyncUsersChartsSection
-        isError={isError}
-        list={list}
-        trend={trend}
-        trendError={trendError}
-      />
-    </div>
+    <SkulletProvider reveal={REVEAL}>
+      <div className="flex flex-col gap-2">
+        <SyncUsersKpiSection isError={isError} list={list} trend={trend} />
+        <SyncUsersChartsSection
+          isError={isError}
+          list={list}
+          trend={trend}
+          trendError={trendError}
+        />
+      </div>
+    </SkulletProvider>
   );
 }
 

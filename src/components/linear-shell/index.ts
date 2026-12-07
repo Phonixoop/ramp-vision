@@ -12,3 +12,9 @@ export {
   ToolbarFilterSection,
   ToolbarFilterField,
 } from "./filter-popover";
+export {
+  ResponsiveFilterBar,
+  fitFilterCount,
+  INLINE_FILTER_GAP_PX,
+  type ResponsiveFilter,
+} from "./responsive-filter-bar";

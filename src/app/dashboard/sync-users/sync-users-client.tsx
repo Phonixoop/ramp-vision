@@ -25,10 +25,11 @@ import { toast } from "sonner";
 
 import { useUrlParams } from "~/hooks/use-url-params";
 import type { SortState } from "~/components/motion/table";
+import { ColumnsPopover } from "~/components/motion/columns-popover";
+import { useColumnPreferences } from "~/components/motion/use-column-preferences";
 import { api } from "~/trpc/react";
 import { cn } from "~/lib/utils";
 import { buildSyncUserColumns, DEFAULT_HIDDEN_COLUMNS } from "./columns";
-import { SyncUsersColumnsMenu } from "./components/sync-users-columns-menu";
 import { SyncUsersToolbar } from "./components/sync-users-toolbar";
 import { SyncUsersPagination } from "./components/sync-users-pagination";
 import {
@@ -44,7 +45,8 @@ import {
 } from "./sync-users-state";
 
 /** Columns that must stay visible: row identity and source. */
-const LOCKED_COLUMNS = new Set<string>(["source", "nameFamily"]);
+const LOCKED_COLUMN_KEYS = ["source", "nameFamily"];
+const LOCKED_COLUMNS = new Set<string>(LOCKED_COLUMN_KEYS);
 
 const EXCEL_HEADERS: Record<string, string> = {
   source: "منبع",
@@ -119,19 +121,55 @@ export function SyncUsersClient({
   const allColumns = useMemo(() => buildSyncUserColumns(), []);
 
   /**
-   * Local-first column visibility: hiding a column is not a filter, so keeping
-   * it out of the URL keeps shared links meaningful.
+   * Column visibility + order, persisted per browser. Hiding a column is not a
+   * filter, so none of it goes into the URL and shared links stay meaningful.
+   * `DEFAULT_HIDDEN_COLUMNS` is the first-visit default; "restore default"
+   * returns to it.
    */
-  const [hiddenColumns, setHiddenColumns] = useState<string[]>(
-    DEFAULT_HIDDEN_COLUMNS,
+  const allKeys = useMemo(
+    () => allColumns.map((column) => column.key),
+    [allColumns],
   );
+  const columnPreferences = useColumnPreferences({
+    storageKey: "sync-users",
+    allKeys,
+    lockedKeys: LOCKED_COLUMN_KEYS,
+    defaultHidden: DEFAULT_HIDDEN_COLUMNS,
+  });
+  const { order: columnOrder, visibleKeys } = columnPreferences;
 
   const columns = useMemo(() => {
-    const hidden = new Set(hiddenColumns);
-    return allColumns.filter(
-      (column) => !hidden.has(column.key) || LOCKED_COLUMNS.has(column.key),
-    );
-  }, [allColumns, hiddenColumns]);
+    const visible = new Set(visibleKeys);
+    // Order comes from the table (`columnOrder`), so this only filters.
+    return allColumns.filter((column) => visible.has(column.key));
+  }, [allColumns, visibleKeys]);
+
+  /**
+   * Visible keys in the user's arrangement, for copy/export: a spreadsheet the
+   * user downloads should have the columns in the order they see them, not in
+   * definition order.
+   */
+  const orderedVisibleKeys = useMemo(() => {
+    const byKey = new Map(columns.map((column) => [column.key, column]));
+    return columnOrder
+      .filter((key) => byKey.has(key))
+      .concat(
+        columns
+          .map((column) => column.key)
+          .filter((key) => !columnOrder.includes(key)),
+      );
+  }, [columns, columnOrder]);
+
+  const columnOptions = useMemo(
+    () =>
+      allColumns.map((column) => ({
+        key: column.key,
+        label:
+          typeof column.header === "string" ? column.header : column.key,
+        locked: LOCKED_COLUMNS.has(column.key),
+      })),
+    [allColumns],
+  );
 
   const sorting: SortState | null = params.sort
     ? { key: params.sort, direction: params.dir }
@@ -158,7 +196,7 @@ export function SyncUsersClient({
   const handleCopy = useCallback(async () => {
     try {
       const exported = await utils.syncUsers.exportRows.fetch(query);
-      const visibleKeys = columns.map((column) => column.key);
+      const visibleKeys = orderedVisibleKeys;
       const header = visibleKeys
         .map((key) => EXCEL_HEADERS[key] ?? key)
         .join("\t");
@@ -176,14 +214,14 @@ export function SyncUsersClient({
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "کپی ناموفق بود");
     }
-  }, [columns, query, utils]);
+  }, [orderedVisibleKeys, query, utils]);
 
   const [exporting, setExporting] = useState(false);
   const handleExport = useCallback(async () => {
     setExporting(true);
     try {
       const exported = await utils.syncUsers.exportRows.fetch(query);
-      const visibleKeys = columns.map((column) => column.key);
+      const visibleKeys = orderedVisibleKeys;
       const sheetRows = exported.rows.map((row) => {
         const record: Record<string, string | number> = {};
         for (const key of visibleKeys) {
@@ -216,7 +254,7 @@ export function SyncUsersClient({
     } finally {
       setExporting(false);
     }
-  }, [columns, params.month, params.year, query, utils]);
+  }, [orderedVisibleKeys, params.month, params.year, query, utils]);
 
   const warning = listQuery.data?.warnings?.[0];
 
@@ -268,24 +306,12 @@ export function SyncUsersClient({
               نمای زنده از ادغام HRS و قرارداد — هیچ ردیفی ذخیره یا تغییر داده
               نمی‌شود. فیلترها روی کل فهرست سمت سرور اعمال می‌شوند.
             </p>
-            <SyncUsersColumnsMenu
-              options={allColumns.map((column) => ({
-                key: column.key,
-                header:
-                  typeof column.header === "string"
-                    ? column.header
-                    : column.key,
-                locked: LOCKED_COLUMNS.has(column.key),
-              }))}
-              hidden={hiddenColumns}
-              onToggle={(key) =>
-                setHiddenColumns((prev) =>
-                  prev.includes(key)
-                    ? prev.filter((value) => value !== key)
-                    : [...prev, key],
-                )
-              }
-              onReset={() => setHiddenColumns([])}
+            <ColumnsPopover
+              columns={columnOptions}
+              order={columnOrder}
+              visibleKeys={visibleKeys}
+              onChange={columnPreferences.setColumnState}
+              onReset={columnPreferences.reset}
             />
           </div>
 
@@ -296,6 +322,8 @@ export function SyncUsersClient({
            */}
           <SyncUsersTableSection
             columns={columns}
+            columnOrder={columnOrder}
+            onColumnOrderChange={columnPreferences.setVisibleKeys}
             data={listQuery.data}
             isError={listQuery.isError}
             onSortChange={handleSortChange}

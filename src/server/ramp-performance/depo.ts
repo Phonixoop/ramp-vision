@@ -106,19 +106,24 @@ function depoWhere(
   allowedCities: string[],
   ranges: ReturnType<typeof depoRanges>,
   extra?: RawBuilder<unknown>,
+  alias = "d",
 ): RawBuilder<unknown> {
-  const conditions: RawBuilder<unknown>[] = [sql`d.CityName IS NOT NULL`];
+  const conditions: RawBuilder<unknown>[] = [
+    sql`${sql.ref(`${alias}.CityName`)} IS NOT NULL`,
+  ];
 
   if (allowedCities.length) {
     conditions.push(
-      sql`d.CityName IN (${sql.join(allowedCities.map((c) => sql`${c}`), sql`, `)})`,
+      sql`${sql.ref(`${alias}.CityName`)} IN (${sql.join(allowedCities.map((c) => sql`${c}`), sql`, `)})`,
     );
   }
-  if (ranges.length) conditions.push(dateRangePredicate(ranges, "d.Start_Date"));
+  if (ranges.length) {
+    conditions.push(dateRangePredicate(ranges, `${alias}.Start_Date`));
+  }
 
   const inList = (column: string, values: string[] | undefined) =>
     values?.length
-      ? sql`${sql.ref(`d.${column}`)} IN (${sql.join(values.map((v) => sql`${v}`), sql`, `)})`
+      ? sql`${sql.ref(`${alias}.${column}`)} IN (${sql.join(values.map((v) => sql`${v}`), sql`, `)})`
       : null;
 
   for (const [column, values] of [
@@ -135,11 +140,74 @@ function depoWhere(
   return sql`WHERE ${sql.join(conditions, sql` AND `)}`;
 }
 
-/** `DepoCount` summed only on the chosen day, everything else range-summed. */
-function depoCountExpression(depoDate: string | null): RawBuilder<number> {
-  return depoDate
-    ? sql<number>`COALESCE(SUM(CASE WHEN d.Start_Date = ${depoDate} THEN d.DepoCount ELSE 0 END), 0)`
-    : sql<number>`COALESCE(SUM(d.DepoCount), 0)`;
+/**
+ * The snapshot-day stock, aggregated per (service, city, bill, case).
+ *
+ * `DepoCount` is a point-in-time measure: unlike `EntryCount`/`Capicity` it is
+ * not summed over the selection, it is read from one day. That day is routinely
+ * *outside* the selected range — a closed month anchors on the 1st or 2nd of the
+ * next month — so a `SUM(CASE WHEN d.Start_Date = @snapshot …)` evaluated over
+ * rows already filtered to the selection always folded to 0, and every monthly
+ * status cell read «دپو صفر است». Scanning that single day separately keeps the
+ * stock correct while the row set stays limited to the selected period.
+ */
+function depoSnapshotSource(
+  filters: DepoTableQuery,
+  allowedCities: string[],
+  depoDate: string | null,
+): RawBuilder<unknown> {
+  const snapshotWhere = depoDate
+    ? depoWhere(
+        filters,
+        allowedCities,
+        [],
+        sql`${sql.ref("s.Start_Date")} = ${depoDate}`,
+        "s",
+      )
+    : sql`WHERE 1 = 0`;
+
+  return sql`
+    SELECT
+      s.ServiceName,
+      s.CityName,
+      s.BillType,
+      s.CaseType,
+      COALESCE(SUM(s.DepoCount), 0) AS DepoTotal
+    FROM depos AS s
+    ${snapshotWhere}
+    GROUP BY s.ServiceName, s.CityName, s.BillType, s.CaseType
+  `;
+}
+
+/**
+ * NULL-safe equality on the four dimension keys.
+ *
+ * `BillType`/`CaseType` are nullable, and `NULL = NULL` is unknown in T-SQL, so
+ * a plain `=` would drop exactly the rows whose dimension is unset.
+ */
+const DEPO_KEY_JOIN = sql`
+      snapshot.ServiceName = d.ServiceName
+  AND snapshot.CityName = d.CityName
+  AND (
+    snapshot.BillType = d.BillType
+    OR (snapshot.BillType IS NULL AND d.BillType IS NULL)
+  )
+  AND (
+    snapshot.CaseType = d.CaseType
+    OR (snapshot.CaseType IS NULL AND d.CaseType IS NULL)
+  )
+`;
+
+/** `LEFT JOIN (snapshot) ON <keys>` for queries already grouped by those keys. */
+function depoSnapshotJoin(
+  filters: DepoTableQuery,
+  allowedCities: string[],
+  depoDate: string | null,
+): RawBuilder<unknown> {
+  return sql`
+    LEFT JOIN (${depoSnapshotSource(filters, allowedCities, depoDate)}) AS snapshot
+      ON ${DEPO_KEY_JOIN}
+  `;
 }
 
 const DEPO_SORTABLE = new Set([
@@ -159,13 +227,25 @@ export async function getDepoTable(
 ): Promise<DepoTableResponse> {
   const allowedCities = resolveCityFilter(query.cities, permittedCities);
   if (query.cities?.length && !allowedCities.length) {
-    return { rows: [], total: 0, page: query.page, pageSize: query.pageSize };
+    return {
+      rows: [],
+      total: 0,
+      page: query.page,
+      pageSize: query.pageSize,
+      depoDate: null,
+    };
   }
 
   const dates = query.dates ?? [];
   const ranges = depoRanges(query.periodType, dates);
   if (!ranges.length) {
-    return { rows: [], total: 0, page: query.page, pageSize: query.pageSize };
+    return {
+      rows: [],
+      total: 0,
+      page: query.page,
+      pageSize: query.pageSize,
+      depoDate: null,
+    };
   }
 
   const monthLastDate =
@@ -178,6 +258,25 @@ export async function getDepoTable(
   const sort = query.sort && DEPO_SORTABLE.has(query.sort) ? query.sort : "CityName";
   const direction = query.dir === "desc" ? sql`DESC` : sql`ASC`;
   const offset = (query.page - 1) * query.pageSize;
+  const snapshotJoin = depoSnapshotJoin(query, allowedCities, depoDate);
+
+  /**
+   * `ORDER BY` target for each sortable key.
+   *
+   * Aggregates must be spelled as expressions: `DepoCount` is the snapshot
+   * stock (aggregated outside the selection), while `EntryCount`/`Capicity`
+   * only exist as `SUM(...)` outputs. Dimension columns are qualified with `d.`
+   * because the `snapshot` join exposes the same names and a bare `[CityName]`
+   * would be ambiguous.
+   */
+  const orderTarget =
+    sort === "DepoCount"
+      ? sql`COALESCE(MAX(snapshot.DepoTotal), 0)`
+      : sort === "EntryCount"
+        ? sql`COALESCE(SUM(d.EntryCount), 0)`
+        : sort === "Capicity"
+          ? sql`COALESCE(SUM(d.Capicity), 0)`
+          : sql`d.${sql.ref(sort)}`;
 
   // Stable tiebreakers, but never a column twice: SQL Server rejects
   // "ORDER BY CityName …, d.CityName" outright, and the default sort *is*
@@ -194,13 +293,14 @@ export async function getDepoTable(
       d.CaseType,
       COALESCE(SUM(d.EntryCount), 0) AS EntryCount,
       COALESCE(SUM(d.Capicity), 0) AS Capicity,
-      ${depoCountExpression(depoDate)} AS DepoCount,
+      COALESCE(MAX(snapshot.DepoTotal), 0) AS DepoCount,
       ${depoDate ? sql`${depoDate}` : sql`MAX(d.Start_Date)`} AS Start_Date,
       COUNT(*) OVER () AS __total
     FROM depos AS d
+    ${snapshotJoin}
     ${where}
     GROUP BY d.ServiceName, d.CityName, d.BillType, d.CaseType
-    ORDER BY ${sql.ref(sort)} ${direction}${
+    ORDER BY ${orderTarget} ${direction}${
       tiebreakers.length ? sql`, ${sql.join(tiebreakers, sql`, `)}` : sql``
     }
     OFFSET ${offset} ROWS FETCH NEXT ${query.pageSize} ROWS ONLY
@@ -225,6 +325,7 @@ export async function getDepoTable(
     total,
     page: query.page,
     pageSize: query.pageSize,
+    depoDate,
   };
 }
 
@@ -323,25 +424,50 @@ export async function getDepoCharts(
   const depoDate = depoCountDate(query.periodType, dates, monthLastDate);
   const where = depoWhere(query, allowedCities, ranges);
 
+  /**
+   * `DepoCount` comes from the snapshot day, which for a closed month lies
+   * outside the selected range. Summing it inside the range-filtered queries
+   * below returned 0 for every group.
+   *
+   * A CTE keeps the stock at (service, city, bill, case) granularity and folds it
+   * once per output group — joining the snapshot rows straight into a
+   * service-level `GROUP BY` would multiply them by every matching bill/case
+   * combination and overcount. The CTE is repeated per statement because a
+   * batch does not share one definition across `;`.
+   */
+  const snapshotCte = sql`
+    WITH snapshot AS (
+      ${depoSnapshotSource(query, allowedCities, depoDate)}
+    )
+  `;
+
   const querySql = sql`
+    ${snapshotCte}
     SELECT
       ${batchTag("service")},
       d.ServiceName,
       COALESCE(SUM(d.EntryCount), 0) AS EntryCount,
       COALESCE(SUM(d.Capicity), 0) AS Capicity,
-      ${depoCountExpression(depoDate)} AS DepoCount,
+      COALESCE((
+        SELECT SUM(snapshot.DepoTotal) FROM snapshot
+        WHERE snapshot.ServiceName = d.ServiceName
+      ), 0) AS DepoCount,
       COUNT(*) AS __rows
     FROM depos AS d
     ${where}
     GROUP BY d.ServiceName
     ORDER BY COALESCE(SUM(d.EntryCount), 0) DESC;
 
+    ${snapshotCte}
     SELECT
       ${batchTag("city")},
       d.CityName,
       COALESCE(SUM(d.EntryCount), 0) AS EntryCount,
       COALESCE(SUM(d.Capicity), 0) AS Capicity,
-      ${depoCountExpression(depoDate)} AS DepoCount
+      COALESCE((
+        SELECT SUM(snapshot.DepoTotal) FROM snapshot
+        WHERE snapshot.CityName = d.CityName
+      ), 0) AS DepoCount
     FROM depos AS d
     ${where}
     GROUP BY d.CityName
@@ -508,35 +634,78 @@ function nextMonthStart(year: string, month: string): string {
   return m >= 12 ? `${y + 1}/01/01` : `${y}/${String(m + 1).padStart(2, "0")}/01`;
 }
 
-/** Depo facet options (cities, services, bill types, case types). */
-export async function getDepoOptions(
-  permittedCities: string[],
+/** Dimension facets `/depo/options` can derive. */
+export type DepoFacet = "cities" | "services" | "billTypes" | "caseTypes";
 
+/**
+ * Depo facet options, scoped to the current selection.
+ *
+ * Each list answers "what can I still pick *given everything else I selected*",
+ * so the filters never offer a value the chosen range cannot produce — the
+ * `نوع صورت‌حساب` list used to be every bill type in the whole table, even when
+ * the month held only a subset.
+ *
+ * A facet's *own* selection is deliberately left out of its WHERE: applying it
+ * would drop the value the user just picked from the list they picked it from,
+ * so they could not add a second value or change their mind. This is the usual
+ * faceted-search rule, and it also keeps an already-selected value visible when
+ * other filters currently exclude its rows.
+ *
+ * The date range is applied like any other filter. When it is absent or
+ * unparseable the dimension filters still apply and the date predicate is
+ * skipped: the table already reports the empty range, and a dropdown that
+ * vanished would just read as a broken control.
+ */
+export async function getDepoOptions(
+  query: DepoTableQuery,
+  permittedCities: string[],
 ): Promise<{
   cities: string[];
   services: string[];
   billTypes: string[];
   caseTypes: string[];
 }> {
-  const cityList = permittedCities.length
-    ? sql`WHERE d.CityName IN (${sql.join(permittedCities.map((c) => sql`${c}`), sql`, `)})`
-    : sql`WHERE 1 = 1`;
+  // Mirrors the table's permission guard: requested-but-unauthorised cities mean
+  // an empty result set, so its facets must be empty too rather than silently
+  // falling back to "no city filter".
+  const requestedCities = resolveCityFilter(query.cities, permittedCities);
+  if (query.cities?.length && !requestedCities.length) {
+    return { cities: [], services: [], billTypes: [], caseTypes: [] };
+  }
+
+  const dates = (query.dates ?? []).filter(Boolean);
+  const ranges = depoRanges(query.periodType, dates);
+
+  const facetWhere = (facet: DepoFacet) => {
+    const scoped: DepoTableQuery = {
+      ...query,
+      cities: facet === "cities" ? [] : query.cities,
+      services: facet === "services" ? [] : query.services,
+      billTypes: facet === "billTypes" ? [] : query.billTypes,
+      caseTypes: facet === "caseTypes" ? [] : query.caseTypes,
+    };
+    return depoWhere(
+      scoped,
+      resolveCityFilter(scoped.cities, permittedCities),
+      ranges,
+    );
+  };
 
   const querySql = sql`
     SELECT DISTINCT ${batchTag("city")}, d.CityName FROM depos AS d
-    ${cityList} AND d.CityName IS NOT NULL AND d.CityName <> ''
+    ${facetWhere("cities")} AND d.CityName <> ''
     ORDER BY d.CityName;
 
     SELECT DISTINCT ${batchTag("service")}, d.ServiceName FROM depos AS d
-    WHERE d.ServiceName IS NOT NULL AND d.ServiceName <> ''
+    ${facetWhere("services")} AND d.ServiceName IS NOT NULL AND d.ServiceName <> ''
     ORDER BY d.ServiceName;
 
     SELECT DISTINCT ${batchTag("billType")}, d.BillType FROM depos AS d
-    WHERE d.BillType IS NOT NULL AND d.BillType <> ''
+    ${facetWhere("billTypes")} AND d.BillType IS NOT NULL AND d.BillType <> ''
     ORDER BY d.BillType;
 
     SELECT DISTINCT ${batchTag("caseType")}, d.CaseType FROM depos AS d
-    WHERE d.CaseType IS NOT NULL AND d.CaseType <> ''
+    ${facetWhere("caseTypes")} AND d.CaseType IS NOT NULL AND d.CaseType <> ''
     ORDER BY d.CaseType;
   `;
 

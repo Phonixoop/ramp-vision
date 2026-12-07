@@ -5,6 +5,18 @@
  *   npm run dev                        # .env.<branch>.local, or .env.<branch>.prod
  *   npm run dev .env.staging -- --port 3999   # one specific file, no selector
  *
+ * Port and lock conflicts are checked before Next starts, so the two failures
+ * you actually hit here read as themselves instead of a bare stack trace:
+ *
+ *   - `.next/dev/lock` held  → "another next dev is already running for this
+ *     project", with its URL and PID. Next 16 refuses a second dev server in the
+ *     same directory *even on another port*, so the prompt offers only [k]ill.
+ *   - port taken            → "port 3000 is already in use", with the owning
+ *     process, and [k]ill / [f]allback.
+ *
+ * Non-interactive runs (CI, piped output) fail with the command that fixes it.
+ * `PORT_PREFLIGHT=off|kill|fallback` picks the behaviour without a prompt.
+ *
  * Selection, precedence and the `NODE_ENV` translation live in `env-file.mjs`
  * and are shared with `run-with-env.mjs` (`npm run build` / `npm start` /
  * `npm run db:push`). This file adds the dev-server plumbing: argument parsing
@@ -36,6 +48,7 @@ import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { BASE_ENV_FILE, loadAppEnv, root } from "./env-file.mjs";
+import { preflightDevLock, preflightPort, resolvePort } from "./port-preflight.mjs";
 
 const require = createRequire(import.meta.url);
 
@@ -119,9 +132,50 @@ if (selection.loaded) {
 } else {
   console.log(`\n  ${BOLD}env${RESET} ${DIM}(none — using the process environment)${RESET}`);
 }
-console.log(`  ${DIM}node ${process.version} · next dev${rest.length ? ` ${rest.join(" ")}` : ""}${RESET}\n`);
 
-const child = spawn(process.execPath, [nextBin, "dev", ...rest], {
+/**
+ * Two checks before Next starts, in this order.
+ *
+ * 1. The dev lock. Next 16 refuses a second `next dev` in the same project even
+ *    on a different port, so this is the conflict that "just pick another port"
+ *    cannot solve. Checked first so a lock conflict is reported as itself rather
+ *    than being masked by a port error.
+ * 2. The port, so an orphaned server surfaces as a report with a kill option
+ *    instead of a raw `EADDRINUSE` stack.
+ *
+ * See `port-preflight.mjs`.
+ */
+await preflightDevLock({ projectRoot: root, command: "dev" });
+
+const requestedPort = resolvePort(rest);
+const { port, changed } = await preflightPort({
+  port: requestedPort,
+  projectRoot: root,
+  command: "dev",
+});
+
+// `process.env.PORT` was set when the port moved, but an explicit flag beats the
+// environment, so the old flag is dropped and the chosen port appended last.
+function withPort(rest, port, changed) {
+  if (!changed) return rest;
+  const cleaned = [];
+  for (let index = 0; index < rest.length; index += 1) {
+    const arg = rest[index];
+    if (arg === "-p" || arg === "--port") {
+      index += 1; // drop the value that follows
+      continue;
+    }
+    if (/^(--port=|-p)\d/.test(arg)) continue;
+    cleaned.push(arg);
+  }
+  return [...cleaned, "-p", String(port)];
+}
+
+const forward = withPort(rest, port, changed);
+
+console.log(`  ${DIM}node ${process.version} · next dev${forward.length ? ` ${forward.join(" ")}` : ""}${RESET}\n`);
+
+const child = spawn(process.execPath, [nextBin, "dev", ...forward], {
   cwd: root,
   stdio: "inherit",
   env: {
