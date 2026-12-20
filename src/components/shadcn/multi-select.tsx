@@ -353,9 +353,14 @@ export function MultiSelectItem({
     <CommandItem
       {...props}
       value={value}
-      onSelect={(v) => {
-        toggleValue(v);
-        onSelect?.(v);
+      onSelect={() => {
+        // cmdk passes its normalized (trimmed + lowercased) `data-value` to
+        // `onSelect`. That lowercasing corrupted any value containing Latin
+        // capitals (`Tehran` -> `tehran`, `Khorasan, Razavi` -> ...), so the
+        // consumer received a value that no longer matched its option list or
+        // the API filter. Keep the original `value` prop as the selected value.
+        toggleValue(value);
+        onSelect?.(value);
       }}
       className="flex items-center justify-start gap-2"
       dir="rtl"

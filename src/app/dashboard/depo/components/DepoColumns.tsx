@@ -1,6 +1,7 @@
 "use client";
 
 import { arrIncludeExcat, commify } from "~/utils/util";
+import { depoCityColumnFilter } from "~/utils/depo-cities";
 import {
   calculateDepoCompleteTime,
   formatJalaliDateFa,
@@ -51,7 +52,15 @@ export function DepoColumns({
     {
       header: "استان",
       accessorKey: "CityName",
-      filterFn: arrIncludeExcat,
+      filterFn: (row, columnId, filterValue) =>
+        depoCityColumnFilter(
+          row as unknown as {
+            original?: Record<string, unknown>;
+            getValue?: (columnId: string) => unknown;
+          },
+          columnId,
+          filterValue as string[] | undefined,
+        ),
       Filter: ({ column }) => (
         <CityNameFilter
           column={column}

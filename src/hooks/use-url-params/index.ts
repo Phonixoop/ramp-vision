@@ -11,6 +11,12 @@ type UrlParams = Record<
 interface UseUrlParamsOptions {
   debounceMs?: number;
   replace?: boolean;
+  /**
+   * Callers that already normalized `initialParams` from the raw query string
+   * can skip the hook's generic param re-read, which would overwrite normalized
+   * values (e.g. Persian city labels / derived sub-filters) with raw URL text.
+   */
+  skipInitialSync?: boolean;
 }
 
 export function useUrlParams<T extends UrlParams>(
@@ -20,7 +26,11 @@ export function useUrlParams<T extends UrlParams>(
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const { debounceMs = 0, replace = true } = options;
+  const {
+    debounceMs = 0,
+    replace = true,
+    skipInitialSync = false,
+  } = options;
   const initializedFromUrl = useRef(false);
   const lastUrlRef = useRef("");
   const initialParamsRef = useRef(initialParams);
@@ -36,6 +46,11 @@ export function useUrlParams<T extends UrlParams>(
   useEffect(() => {
     if (initializedFromUrl.current) return;
     initializedFromUrl.current = true;
+
+    if (skipInitialSync) {
+      lastUrlRef.current = getCurrentUrl();
+      return;
+    }
 
     const urlParams: Partial<T> = {};
     const defaults = initialParamsRef.current;
@@ -66,7 +81,7 @@ export function useUrlParams<T extends UrlParams>(
     }
 
     lastUrlRef.current = getCurrentUrl();
-  }, [searchParams, getCurrentUrl]);
+  }, [searchParams, getCurrentUrl, skipInitialSync]);
 
   useEffect(() => {
     if (!initializedFromUrl.current) return;

@@ -21,6 +21,15 @@ import {
 } from "~/components/linear-shell";
 import { SelectControlled } from "~/features/checkbox-list";
 import { cn } from "~/lib/utils";
+import { DepoTehranSubFilter } from "~/components/depo-city-filter";
+import {
+  DEPO_TEHRAN_SUB_CITIES,
+  TEHRAN_PROVINCE_LABEL,
+  collapseDepoCityLabels,
+  isDepoTehranCity,
+  toEnglishDepoCity,
+  type DepoTehranSubCity,
+} from "~/utils/depo-cities";
 import type { DepoUrlState } from "../depo-state";
 
 const ACTION_BTN =
@@ -143,6 +152,33 @@ export function DepoToolbar({
   const facetOptions = (facet: string[], selected: string[]) =>
     Array.from(new Set([...selected, ...facet].filter(Boolean)));
 
+  // Server facets are raw English DB city names (`Tehran InDirect`, …).
+  // Present one Persian list with a single «تهران» province option.
+  const cityLabels = useMemo(
+    () => collapseDepoCityLabels(facetOptions(cities, state.cities)),
+    [cities, state.cities],
+  );
+
+  const isTehranSelected = state.cities.some(
+    (city) => city === TEHRAN_PROVINCE_LABEL || isDepoTehranCity(city),
+  );
+
+  const availableTehranSubCities = useMemo(() => {
+    const present = new Set(cities.map((city) => toEnglishDepoCity(city)));
+    for (const city of state.tehranSubs) present.add(toEnglishDepoCity(city));
+    return DEPO_TEHRAN_SUB_CITIES.filter((subCity) => present.has(subCity));
+  }, [cities, state.tehranSubs]);
+
+  const selectedTehranSubCities = useMemo(
+    () =>
+      state.tehranSubs
+        .map((city) => toEnglishDepoCity(city))
+        .filter((city): city is DepoTehranSubCity =>
+          (DEPO_TEHRAN_SUB_CITIES as readonly string[]).includes(city),
+        ),
+    [state.tehranSubs],
+  );
+
   const filters = useMemo<ResponsiveFilter[]>(
     () => [
       selectFilter({
@@ -160,10 +196,19 @@ export function DepoToolbar({
       selectFilter({
         label: "استان",
         width: FIELD_WIDTH.city,
-        options: facetOptions(cities, state.cities),
+        options: cityLabels,
         values: state.cities,
         loading: optionsLoading,
-        onChange: (next) => onFilterChange({ cities: next, page: 1 }),
+        onChange: (next) => {
+          const tehranStillSelected = next.some(
+            (city) => city === TEHRAN_PROVINCE_LABEL || isDepoTehranCity(city),
+          );
+          onFilterChange({
+            cities: collapseDepoCityLabels(next),
+            tehranSubs: tehranStillSelected ? state.tehranSubs : [],
+            page: 1,
+          });
+        },
       }),
       selectFilter({
         label: "نوع فعالیت",
@@ -192,12 +237,14 @@ export function DepoToolbar({
     ],
     [
       cities,
+      cityLabels,
       services,
       billTypes,
       caseTypes,
       optionsLoading,
       state.period,
       state.cities,
+      state.tehranSubs,
       state.services,
       state.billTypes,
       state.caseTypes,
@@ -249,6 +296,19 @@ export function DepoToolbar({
           </>
         }
       />
+      {isTehranSelected ? (
+        <DepoTehranSubFilter
+          className="mt-2 border-t border-border-color/10 pt-2"
+          availableSubCities={availableTehranSubCities}
+          selectedSubCities={selectedTehranSubCities}
+          onToggle={(subCity) => {
+            const nextSubs = selectedTehranSubCities.includes(subCity)
+              ? selectedTehranSubCities.filter((city) => city !== subCity)
+              : [...selectedTehranSubCities, subCity];
+            onFilterChange({ tehranSubs: nextSubs, page: 1 });
+          }}
+        />
+      ) : null}
     </div>
   );
 }
