@@ -3,6 +3,11 @@ import { mssqlQuery } from "~/server/db/mssql-pool";
 import { createTRPCRouter, protectedProcedure } from "~/server/api/trpc";
 import moment from "jalali-moment";
 import { getEnglishToPersianCity } from "~/utils/util";
+import { expandDepoCityRequest } from "~/utils/depo-cities";
+import {
+  expandPermittedCities,
+  resolveCityFilter,
+} from "~/server/ramp-performance/permissions";
 
 import { generateWhereClause, getPermission } from "~/server/server-utils";
 import { TremorColor } from "~/types";
@@ -16,6 +21,19 @@ import {
   getSecondOrLaterDayOfNextMonth,
   getWeekOfMonth,
 } from "~/utils/date-utils";
+
+function getDepoPermittedCities(permissions: {
+  id: string;
+  subPermissions?: { isActive?: boolean; enLabel?: string }[];
+}[]): string[] {
+  const granted =
+    permissions
+      .find((permission) => permission.id === "ViewCities")
+      ?.subPermissions?.filter((permission) => permission.isActive)
+      .map((permission) => permission.enLabel ?? "")
+      .filter(Boolean) ?? [];
+  return expandPermittedCities(granted);
+}
 
 export const depoRouter = createTRPCRouter({
   getAll: protectedProcedure
@@ -44,10 +62,7 @@ export const depoRouter = createTRPCRouter({
         let finalResult = [];
         const permissions = await getPermission({ ctx });
 
-        const cities = permissions
-          .find((permission) => permission.id === "ViewCities")
-          .subPermissions.filter((permission) => permission.isActive)
-          .map((permission) => permission.enLabel);
+        const cities = getDepoPermittedCities(permissions);
 
         let filter = input.filter;
         // // temprory
@@ -63,7 +78,16 @@ export const depoRouter = createTRPCRouter({
         //     result: [],
         //   };
         // // end temprory
-        filter.CityName = cities;
+        const requestedCities = expandDepoCityRequest(filter.CityName);
+        filter.CityName = resolveCityFilter(requestedCities, cities);
+        if (requestedCities?.length && !filter.CityName.length) {
+          return {
+            periodType: input.periodType,
+            snapshotDate: null,
+            snapshotOutsideSelection: false,
+            result: [],
+          };
+        }
 
         const preName = "depos";
         let queryStart = `
@@ -378,10 +402,7 @@ export const depoRouter = createTRPCRouter({
       // Connect to SQL Server
 
       const permissions = await getPermission({ ctx });
-      const cities = permissions
-        .find((permission) => permission.id === "ViewCities")
-        .subPermissions.filter((permission) => permission.isActive)
-        .map((permission) => permission.enLabel);
+      const cities = getDepoPermittedCities(permissions);
 
       const whereClause = generateWhereClause({ CityName: cities });
       const queryCities = `use RAMP_Daily  SELECT DISTINCT CityName FROM depos ${whereClause} ORDER BY CityName ASC
@@ -397,8 +418,10 @@ export const depoRouter = createTRPCRouter({
         Cities: resultOfCities.recordsets[0]
           .filter((c) => c.CityName !== "")
           .map((c) => {
+            // Keep the canonical English value: `getAll`/`getDepoEstimate`
+            // filter on it, and the city filter UI translates to Persian.
             return {
-              CityName: getEnglishToPersianCity(c.CityName),
+              CityName: c.CityName,
             };
           }),
       };
@@ -423,13 +446,11 @@ export const depoRouter = createTRPCRouter({
         // Connect to SQL Server
 
         const permissions = await getPermission({ ctx });
-        const cities = permissions
-          .find((permission) => permission.id === "ViewCities")
-          .subPermissions.filter((permission) => permission.isActive)
-          .map((permission) => permission.enLabel);
+        const cities = getDepoPermittedCities(permissions);
 
-        const commonCities = cities.filter(
-          (item) => input.filter.CityName?.includes(item),
+        const commonCities = resolveCityFilter(
+          expandDepoCityRequest(input.filter.CityName),
+          cities,
         );
 
         const days = getDatesForLastMonth();
@@ -527,16 +548,20 @@ export const depoRouter = createTRPCRouter({
     .query(async ({ ctx, input }) => {
       try {
         const permissions = await getPermission({ ctx });
-        const cities = permissions
-          .find((p) => p.id === "ViewCities")
-          .subPermissions.filter((p) => p.isActive)
-          .map((p) => p.enLabel);
+        const cities = getDepoPermittedCities(permissions);
 
         const filter = input.filter;
-        const commonCities =
-          filter.CityName?.length > 0
-            ? cities.filter((city) => filter.CityName.includes(city))
-            : cities;
+        const requestedCities = expandDepoCityRequest(filter.CityName);
+        const commonCities = resolveCityFilter(requestedCities, cities);
+        if (requestedCities?.length && !commonCities.length) {
+          return {
+            latestDepo: 0,
+            depoDate: null,
+            prevCapicity: 0,
+            entryTotal: 0,
+            estimate: 0,
+          };
+        }
         filter.CityName = commonCities;
 
         const dates = filter.Start_Date;

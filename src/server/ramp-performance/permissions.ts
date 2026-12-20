@@ -60,7 +60,19 @@ export function resolveCityFilter(
   if (!requested?.length) return permitted;
 
   const allowed = new Set(permitted);
-  return requested.filter((city) => allowed.has(city));
+  const expanded = new Set<string>();
+  for (const city of requested) {
+    // A request for the unified «تهران» province fans out to every stored
+    // Tehran split, while a request for one split stays exact.
+    if (city === "Tehran") {
+      for (const related of TEHRAN_RELATED_CITIES) {
+        if (allowed.has(related)) expanded.add(related);
+      }
+      continue;
+    }
+    if (allowed.has(city)) expanded.add(city);
+  }
+  return [...expanded];
 }
 
 /** Cities from a permission list, plus the Tehran expansion. */

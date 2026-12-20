@@ -18,6 +18,7 @@ import { cn } from "~/lib/utils";
 import type { TableColumn } from "~/components/motion/table";
 import type { DepoTableRow } from "~/server/ramp-performance/params";
 import { formatJalaliDateFa, MONTH_NAMES_FA, toPersianDigits } from "~/utils/date-utils";
+import { toDepoRowCityLabel } from "~/utils/depo-cities";
 import {
   DepoCoverageCalendar,
   coverageKey,
@@ -228,6 +229,10 @@ export function buildDepoColumns({
       header: "استان",
       width: "130px",
       sortable: true,
+      cell: (row) => (
+        <span>{toDepoRowCityLabel(row.CityName)}</span>
+      ),
+      measureText: (row) => toDepoRowCityLabel(row.CityName),
     },
     {
       key: "ServiceName",

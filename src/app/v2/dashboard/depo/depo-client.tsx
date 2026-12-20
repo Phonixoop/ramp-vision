@@ -96,7 +96,7 @@ const LOCKED_COLUMNS = new Set<string>(LOCKED_COLUMN_KEYS);
 export function DepoClient({ searchParams }: DepoClientProps) {
   const { params, updateParams, resetParams } = useUrlParams<DepoUrlState>(
     resolveDepoUrlState(searchParams),
-    { replace: true },
+    { replace: true, skipInitialSync: true },
   );
 
   const query = useMemo(() => toDepoQuery(params), [params]);
