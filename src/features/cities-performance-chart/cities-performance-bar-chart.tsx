@@ -73,6 +73,7 @@ function CityPerformanceWithUsersChartContent({
         DateInfo: dateInfo,
       },
       periodType: filters.periodType,
+      monthlyRangeMode: filters?.monthlyRangeMode ?? "full",
     },
 
     {

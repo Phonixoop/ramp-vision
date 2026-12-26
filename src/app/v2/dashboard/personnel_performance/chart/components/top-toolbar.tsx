@@ -143,6 +143,8 @@ export function ChartTopToolbar() {
           onSelect={handleCalendarSubmit}
           selectedDates={filters.dates}
           periodType={calendarPeriod}
+          enableMonthlyRangeToggle
+          monthlyRangeMode={filters.monthly_range}
           placeholder="بازه گزارش"
           className="h-8 min-w-[140px] rounded-md text-xs"
         />

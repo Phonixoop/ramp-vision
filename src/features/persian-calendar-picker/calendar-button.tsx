@@ -7,20 +7,28 @@ import { cn } from "~/lib/utils";
 import Button from "~/ui/buttons";
 import Modal from "~/ui/modals";
 // import SimplifiedPersianCalendarPicker from "./simplified";
-import { CalendarTab } from "./types";
+import { CalendarTab, MonthlyRangeMode } from "./types";
 import SelectedItemsPanel from "./selected-items-panel";
 import { SimplifiedPersianCalendarPicker } from "~/features/persian-calendar-picker/simplified";
 import { PersianCalendarPicker } from "~/features/persian-calendar-picker";
 import LoaderAnim from "~/components/main/loader-anim";
+import {
+  formatMonthlySixteenthRange,
+  getMonthlySixteenthRangeParts,
+} from "./monthly-range";
 
 interface CalendarButtonProps {
   onSelect?: (data: {
     reportPeriod: "daily" | "weekly" | "monthly";
     selectedDates: string[];
+    monthlyRangeMode?: MonthlyRangeMode;
   }) => void;
 
   selectedDates?: string[]; // Array of date strings in YYYY-MM-DD format
   periodType?: "daily" | "weekly" | "monthly";
+  /** Show the opt-in "16th → 15th of next month" toggle on the monthly tab. */
+  enableMonthlyRangeToggle?: boolean;
+  monthlyRangeMode?: MonthlyRangeMode;
 
   className?: string;
   buttonText?: string;
@@ -37,6 +45,8 @@ export default function CalendarButton({
   onSelect,
   selectedDates = [],
   periodType = "daily",
+  enableMonthlyRangeToggle = false,
+  monthlyRangeMode = "full",
   className,
   buttonText,
   buttonVariant = "default",
@@ -53,6 +63,8 @@ export default function CalendarButton({
   const [pendingPeriodType, setPendingPeriodType] = useState<
     "daily" | "weekly" | "monthly"
   >(periodType);
+  const [pendingMonthlyRangeMode, setPendingMonthlyRangeMode] =
+    useState<MonthlyRangeMode>(monthlyRangeMode);
 
   // Separate states for each tab's dates
   const [dailyDates, setDailyDates] = useState<string[]>(() => {
@@ -86,6 +98,7 @@ export default function CalendarButton({
         setMonthlyDates(selectedDates ?? []);
       }
       setPendingPeriodType(periodType);
+      setPendingMonthlyRangeMode(monthlyRangeMode);
 
       // Mark modal as ready after state is synchronized
       setIsModalReady(true);
@@ -93,7 +106,7 @@ export default function CalendarButton({
       // Reset modal ready state when closed
       setIsModalReady(false);
     }
-  }, [isOpen, selectedDates, periodType]); // Added proper dependencies
+  }, [isOpen, selectedDates, periodType, monthlyRangeMode]); // Added proper dependencies
 
   // Handle selection changes from the simplified calendar
   const handleSelectionChange = (selection: {
@@ -129,11 +142,20 @@ export default function CalendarButton({
       } else if (periodType === "monthly") {
         if (selectedDates.length === 1) {
           // sh
-          return moment(selectedDates[0], "jYYYY/jMM/jDD")
+          const monthName = moment(selectedDates[0], "jYYYY/jMM/jDD")
             .locale("fa")
             .format("MMMM");
+          if (monthlyRangeMode === "16to15") {
+            return (
+              formatMonthlySixteenthRange(selectedDates[0]) ??
+              `${monthName} (۱۶ تا ۱۵ ماه بعد)`
+            );
+          }
+          return monthName;
         } else {
-          return `${selectedDates.length} ماه انتخاب شده`;
+          return monthlyRangeMode === "16to15"
+            ? `${selectedDates.length} ماه انتخاب شده (۱۶ تا ۱۵ ماه بعد)`
+            : `${selectedDates.length} ماه انتخاب شده`;
         }
       }
     }
@@ -166,6 +188,8 @@ export default function CalendarButton({
       onSelect({
         reportPeriod: pendingPeriodType,
         selectedDates: selectedDatesForTab,
+        monthlyRangeMode:
+          pendingPeriodType === "monthly" ? pendingMonthlyRangeMode : "full",
       });
     }
     setIsOpen(false);
@@ -211,6 +235,17 @@ export default function CalendarButton({
     }
   };
 
+  const monthlyRange =
+    periodType === "monthly" &&
+    monthlyRangeMode === "16to15" &&
+    selectedDates.length === 1
+      ? getMonthlySixteenthRangeParts(selectedDates[0])
+      : null;
+  const monthlyRangeTitle =
+    monthlyRange && selectedDates.length === 1
+      ? formatMonthlySixteenthRange(selectedDates[0])
+      : null;
+
   return (
     <div className="relative">
       <Button
@@ -218,13 +253,46 @@ export default function CalendarButton({
         loaderWrapper="replace"
         isLoading={isLoading}
         onClick={() => setIsOpen(!isOpen)}
+        title={monthlyRangeTitle ?? undefined}
         className={cn(
           "flex min-w-[150px] items-center gap-2 bg-secbuttn hover:bg-primary/10",
           className,
+          monthlyRange &&
+            "h-auto min-w-[210px] rounded-full border-0 bg-primary px-5 py-2 text-secondary shadow-sm hover:bg-primary/90",
         )}
       >
-        {showIcon && <Calendar className="h-4 w-4" />}
-        {(!isLoading && buttonText) || getDisplayText()}
+        {showIcon && !monthlyRange && <Calendar className="h-4 w-4" />}
+        {(!isLoading && buttonText) ||
+          (monthlyRange ? (
+            <span
+              dir="rtl"
+              className="flex items-center justify-center gap-3 leading-none"
+            >
+              <span className="flex flex-col items-center gap-1">
+                <span className="text-[15px] font-semibold">
+                  {monthlyRange.start.dayMonth}
+                </span>
+                {monthlyRange.yearsDiffer && (
+                  <span className="text-[11px] text-secondary/65">
+                    {monthlyRange.start.year}
+                  </span>
+                )}
+              </span>
+              <span className="text-lg font-bold leading-none">•</span>
+              <span className="flex flex-col items-center gap-1">
+                <span className="text-[15px] font-semibold">
+                  {monthlyRange.end.dayMonth}
+                </span>
+                {monthlyRange.yearsDiffer && (
+                  <span className="text-[11px] text-secondary/65">
+                    {monthlyRange.end.year}
+                  </span>
+                )}
+              </span>
+            </span>
+          ) : (
+            getDisplayText()
+          ))}
       </Button>
 
       {/* Modal Overlay */}
@@ -234,7 +302,7 @@ export default function CalendarButton({
         isOpen={isOpen}
         onClose={handleModalClose}
         title="انتخاب تاریخ"
-        className=" border-none bg-secbuttn"
+        className="border-none bg-secbuttn md:min-w-[640px]"
         size="sm"
       >
         {isModalReady ? (
@@ -268,11 +336,14 @@ export default function CalendarButton({
                 monthlyDates={monthlyDates}
                 periodType={pendingPeriodType}
                 allowMultiSelection={allowMultiSelection}
+                allowMonthlyRangeToggle={enableMonthlyRangeToggle}
+                monthlyRangeMode={pendingMonthlyRangeMode}
+                onMonthlyRangeModeChange={setPendingMonthlyRangeMode}
                 className="bg-transparent shadow-none"
               />
             </div>
 
-            <div className="relative max-h-[430px] w-3/12 overflow-y-auto">
+            <div className="relative min-h-0 w-3/12 self-stretch">
               {/* Selected Items Panel */}
               <SelectedItemsPanel
                 periodType={pendingPeriodType}
@@ -280,6 +351,7 @@ export default function CalendarButton({
                 pendingWeeks={weeklyDates}
                 pendingMonths={monthlyDates}
                 onRemoveDate={handleRemoveDate}
+                monthlyRangeMode={pendingMonthlyRangeMode}
               />
             </div>
           </div>

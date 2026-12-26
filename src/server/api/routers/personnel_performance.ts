@@ -161,6 +161,56 @@ function mapPersonnelPerformanceRow(cf: Record<string, unknown>) {
   };
 }
 
+type MonthlyRangeMode = "full" | "16to15";
+
+function pad2(value: number): string {
+  return String(value).padStart(2, "0");
+}
+
+/**
+ * SQL predicate (without outer WHERE) matching the selected monthly dates.
+ * `full` keeps the existing whole-month LIKE match; `16to15` matches from the
+ * 16th of each selected month through the 15th of the following month.
+ */
+function buildMonthlyDateCondition(
+  startDates: string[],
+  monthlyRangeMode: MonthlyRangeMode | undefined,
+): string {
+  if (monthlyRangeMode === "16to15") {
+    return startDates
+      .map((date) => {
+        if (typeof date !== "string") return null;
+        const [yearStr, monthStr] = date.trim().split("/");
+        const year = Number(yearStr);
+        const month = Number(monthStr);
+        if (
+          !/^\d{4}$/.test(yearStr ?? "") ||
+          !Number.isInteger(month) ||
+          month < 1 ||
+          month > 12
+        ) {
+          return null;
+        }
+        const nextYear = month === 12 ? year + 1 : year;
+        const nextMonth = month === 12 ? 1 : month + 1;
+        const start = `${yearStr}/${pad2(month)}/16`;
+        const end = `${nextYear}/${pad2(nextMonth)}/15`;
+        return `(p.Start_Date >= '${start}' AND p.Start_Date <= '${end}')`;
+      })
+      .filter((condition): condition is string => Boolean(condition))
+      .join(" OR ");
+  }
+
+  return startDates
+    .map((date) => {
+      if (typeof date !== "string") return null;
+      const [year, month] = extractYearAndMonth(date.trim()).split("/");
+      return `p.Start_Date LIKE '${year}/${month}/%'`;
+    })
+    .filter((condition): condition is string => Boolean(condition))
+    .join(" OR ");
+}
+
 export const personnelPerformanceRouter = createTRPCRouter({
   getAll: protectedProcedure
     .input(
@@ -170,6 +220,7 @@ export const personnelPerformanceRouter = createTRPCRouter({
         periodType: z
           .string(z.enum(["روزانه", "هفتگی", "ماهانه"]))
           .default("روزانه"),
+        monthlyRangeMode: z.enum(["full", "16to15"]).optional().default("full"),
         filter: z.object({
           CityName: z.array(z.string()).nullish().default([]),
           BillType: z.array(z.string()).nullish(),
@@ -315,28 +366,20 @@ export const personnelPerformanceRouter = createTRPCRouter({
           dbName1 = "RAMP_Daily.dbo.personnel_performance";
           dbName2 = "RAMP_Daily.dbo.users_info";
 
+          const monthlyDateCondition = buildMonthlyDateCondition(
+            filter.Start_Date,
+            input.monthlyRangeMode,
+          );
+
           filter.Start_Date = filter.Start_Date.map((d) => {
             return extractYearAndMonth(d);
           });
 
-          // let dates = filter.Start_Date.map((d) => {
-          //   const _d = d.split("/");
-          //   return `'${_d[0]}/${_d[1]}'`;
-          // });
-
-          let dates = filter.Start_Date.map((d) => {
-            const _d = d.split("/");
-
-            return `LIKE '${_d[0]}/${_d[1]}/%'`;
-          });
-          const likeConditions = dates
-            .map((date) => `p.Start_Date  ${date} `)
-            .join(" OR ");
           whereClause = generateWhereClause(
             filter,
             ["Start_Date"],
             undefined,
-            likeConditions + " AND ",
+            `(${monthlyDateCondition}) AND `,
             //    `SUBSTRING(Start_Date, 1, 7) IN (${dates.join(",")}) AND `,
           );
           whereClause = prefixPersonnelPerformanceWhere(whereClause);
@@ -446,6 +489,7 @@ export const personnelPerformanceRouter = createTRPCRouter({
     .input(
       z.object({
         periodType: z.enum(["روزانه", "هفتگی", "ماهانه"]).default("ماهانه"),
+        monthlyRangeMode: z.enum(["full", "16to15"]).optional().default("full"),
         filter: z.object({
           CityName: z.array(z.string()).nullish().default([]),
           Start_Date: z.array(z.string()).nullish(),
@@ -512,15 +556,15 @@ export const personnelPerformanceRouter = createTRPCRouter({
           whereClause = prefixPersonnelPerformanceWhere(whereClause);
         }
         if (input.periodType === "ماهانه") {
+          const monthlyDateCondition = buildMonthlyDateCondition(
+            filter.Start_Date ?? [],
+            input.monthlyRangeMode,
+          );
+
           filter.Start_Date = filter.Start_Date.map((d) => {
             return extractYearAndMonth(d);
           });
 
-          let dates = filter.Start_Date.map((d) => {
-            const _d = d.split("/");
-
-            return `LIKE '${_d[0]}/${_d[1]}/%'`;
-          });
           //   const date = filter.Start_Date[0].split("/");
           whereClause = generateWhereClause(filter, ["Start_Date"], undefined);
           whereClause = prefixPersonnelPerformanceWhere(whereClause);
@@ -536,9 +580,7 @@ export const personnelPerformanceRouter = createTRPCRouter({
         JOIN
         RAMP_Daily.dbo.users_info as u ON p.NationalCode = u.NationalCode
         ${USERS_REAL_CITY_JOIN}
-        whereClause AND (p.Start_Date ${dates.join(
-          " OR p.Start_Date ",
-        )}) AND p.HasTheDayOff = 0
+        whereClause AND (${monthlyDateCondition}) AND p.HasTheDayOff = 0
 
         group by ${NORMALIZED_PERFORMANCE_CITY_SQL},p.Start_Date ORDER BY CityName ASC
         `;

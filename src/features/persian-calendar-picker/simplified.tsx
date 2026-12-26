@@ -3,6 +3,7 @@
 import React from "react";
 import moment from "jalali-moment";
 import { PersianCalendarPicker } from "./index";
+import type { MonthlyRangeMode } from "./types";
 
 // Simplified abstraction component
 interface SimplifiedPersianCalendarPickerProps {
@@ -29,6 +30,9 @@ interface SimplifiedPersianCalendarPickerProps {
   setDailyDates?: (dates: string[]) => void;
   setWeeklyDates?: (dates: string[]) => void;
   setMonthlyDates?: (dates: string[]) => void;
+  allowMonthlyRangeToggle?: boolean;
+  monthlyRangeMode?: MonthlyRangeMode;
+  onMonthlyRangeModeChange?: (mode: MonthlyRangeMode) => void;
 }
 
 export function SimplifiedPersianCalendarPicker({
@@ -44,6 +48,9 @@ export function SimplifiedPersianCalendarPicker({
   allowMultiSelection = true,
   onActiveTabChange,
   className,
+  allowMonthlyRangeToggle = false,
+  monthlyRangeMode = "full",
+  onMonthlyRangeModeChange,
 }: SimplifiedPersianCalendarPickerProps) {
   // Internal state for active tab - initialize with the prop value to prevent flicker
   const [activeTab, setActiveTab] = React.useState<
@@ -229,6 +236,9 @@ export function SimplifiedPersianCalendarPicker({
           monthly: monthlyDates,
         });
       }}
+      allowMonthlyRangeToggle={allowMonthlyRangeToggle}
+      monthlyRangeMode={monthlyRangeMode}
+      onMonthlyRangeModeChange={onMonthlyRangeModeChange}
       className={className}
     />
   );

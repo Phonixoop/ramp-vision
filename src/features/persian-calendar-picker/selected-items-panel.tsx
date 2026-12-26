@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import moment from "jalali-moment";
 import { XIcon } from "lucide-react";
-import { CalendarTab } from "./types";
+import { CalendarTab, MonthlyRangeMode } from "./types";
 import { cn } from "~/lib/utils";
 
 interface SelectedItemsPanelProps {
@@ -12,6 +12,7 @@ interface SelectedItemsPanelProps {
   pendingWeeks: string[];
   pendingMonths: string[];
   onRemoveDate: (periodType: CalendarTab, index: number) => void;
+  monthlyRangeMode?: MonthlyRangeMode;
 
   className?: string;
 }
@@ -19,9 +20,11 @@ interface SelectedItemsPanelProps {
 function getDateString({
   periodType,
   date,
+  monthlyRangeMode = "full",
 }: {
   periodType: CalendarTab;
   date: string;
+  monthlyRangeMode?: MonthlyRangeMode;
 }) {
   console.log("sss", date);
   // Parse Persian date using the correct format
@@ -32,9 +35,9 @@ function getDateString({
   } else if (periodType === "weekly") {
     return dateMoment.format("jYYYY/jMM/jDD");
   } else if (periodType === "monthly") {
-    const monthName =
-      dateMoment.format("jMMMM") + " " + dateMoment.format("jYYYY");
-    return monthName;
+    return (
+      dateMoment.format("jMMMM") + " " + dateMoment.format("jYYYY")
+    );
   }
 }
 
@@ -44,28 +47,49 @@ function DateItem({
   showCloseButton = true,
   index,
   onRemoveDate,
+  monthlyRangeMode = "full",
 }: {
   periodType: CalendarTab;
   date: string;
   showCloseButton?: boolean;
   index: number;
   onRemoveDate: (periodType: CalendarTab, index: number) => void;
+  monthlyRangeMode?: MonthlyRangeMode;
 }) {
   // if perdioType is month, show month name
 
-  const dateString = getDateString({ periodType, date });
+  const dateString = getDateString({ periodType, date, monthlyRangeMode });
+  const isSplitMonthlyRange =
+    periodType === "monthly" && monthlyRangeMode === "16to15";
   return (
     <div
       className={cn(
         "relative flex w-full items-center justify-center rounded-lg bg-secbuttn p-2",
-        showCloseButton && "justify-between ",
+        showCloseButton && "px-7",
       )}
     >
-      <span className="text-sm text-primary">{dateString}</span>
+      {isSplitMonthlyRange ? (
+        <span
+          dir="rtl"
+          className="flex flex-col items-center justify-center gap-0.5 text-center leading-tight"
+        >
+          <span className="text-sm text-primary">{dateString}</span>
+          <span
+            dir="rtl"
+            className="flex items-center justify-center gap-1 text-[11px] text-primary/70"
+          >
+            <span>۱۶</span>
+            <span>تا</span>
+            <span>۱۵</span>
+          </span>
+        </span>
+      ) : (
+        <span className="text-center text-sm text-primary">{dateString}</span>
+      )}
       {showCloseButton && (
         <button
           onClick={() => onRemoveDate(periodType, index)}
-          className="peer rounded-full p-1 text-primary/50 transition-colors hover:bg-rose-500 hover:text-white"
+          className="peer absolute right-2 top-1/2 -translate-y-1/2 rounded-full p-1 text-primary/50 transition-colors hover:bg-rose-500 hover:text-white"
         >
           <XIcon className="h-3 w-3" />
         </button>
@@ -160,6 +184,7 @@ export default function SelectedItemsPanel({
   pendingWeeks,
   pendingMonths,
   onRemoveDate,
+  monthlyRangeMode = "full",
 
   className = "",
 }: SelectedItemsPanelProps) {
@@ -239,6 +264,7 @@ export default function SelectedItemsPanel({
                         date={date}
                         index={index}
                         onRemoveDate={onRemoveDate}
+                        monthlyRangeMode={monthlyRangeMode}
                       />
                     ))}
               </div>

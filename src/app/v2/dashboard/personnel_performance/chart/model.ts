@@ -1,4 +1,5 @@
 import moment from "jalali-moment";
+import type { MonthlyRangeMode } from "~/features/persian-calendar-picker/types";
 import {
   defaultProjectTypes,
   defualtContractTypes,
@@ -12,6 +13,7 @@ export type ListSortOrder = "asc" | "desc" | "original";
 
 export type ChartFilterValues = {
   period: PeriodType;
+  monthly_range: MonthlyRangeMode;
   dates: string[];
   project: string[];
   contract: string[];
@@ -38,6 +40,7 @@ export type SelectDefaults = {
 
 export type ChartSearchParams = {
   period?: string;
+  monthly_range?: string;
   dates?: string;
   project?: string;
   contract?: string;
@@ -92,6 +95,10 @@ export function parsePeriod(value?: string | null): PeriodType {
     return value;
   }
   return "ماهانه";
+}
+
+export function parseMonthlyRange(value?: string | null): MonthlyRangeMode {
+  return value === "16to15" ? "16to15" : "full";
 }
 
 export function parseWorkDays(value?: string | null): boolean {
@@ -194,6 +201,7 @@ export function resolveInitialFilters(
 
   return {
     period: searchParams.period ? parsePeriod(searchParams.period) : base.period,
+    monthly_range: parseMonthlyRange(searchParams.monthly_range),
     dates: splitCsv(searchParams.dates).length
       ? splitCsv(searchParams.dates)
       : defaultStartDates(),
@@ -234,6 +242,7 @@ function nonEmpty(values: string[] | undefined): string[] | undefined {
 export function toApiFilters(filters: ChartFilterValues) {
   return {
     periodType: filters.period,
+    monthlyRangeMode: filters.monthly_range,
     filter: {
       Start_Date: nonEmpty(filters.dates),
       ProjectType: nonEmpty(filters.project),
@@ -277,7 +286,11 @@ export function withV1QueryDefaults(
     filter.DateInfo = [...dateInfoFallback];
   }
 
-  return { periodType: mapped.periodType, filter };
+  return {
+    periodType: mapped.periodType,
+    monthlyRangeMode: mapped.monthlyRangeMode,
+    filter,
+  };
 }
 
 export function sameStringArrays(a: string[], b: string[]) {

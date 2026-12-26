@@ -11,6 +11,7 @@ import {
   AccordionTrigger,
 } from "~/components/shadcn/accordion";
 import { FilterType, PeriodType } from "../types";
+import type { MonthlyRangeMode } from "~/features/persian-calendar-picker/types";
 import { sortDates } from "~/lib/utils";
 import {
   FilterSectionSkeleton,
@@ -28,6 +29,7 @@ interface FiltersSectionProps {
   onCalendarSubmit: (params: {
     reportPeriod: "daily" | "weekly" | "monthly";
     selectedDates: string[];
+    monthlyRangeMode?: MonthlyRangeMode;
   }) => void;
   onUpdateFilters: (patch: any) => void;
   getCalendarPeriodType: (period: PeriodType) => "daily" | "weekly" | "monthly";
@@ -186,6 +188,8 @@ export const FiltersSection = React.memo<FiltersSectionProps>(
                 onSelect={onCalendarSubmit}
                 selectedDates={filters?.filter?.Start_Date ?? []}
                 periodType={getCalendarPeriodType(reportPeriod)}
+                enableMonthlyRangeToggle
+                monthlyRangeMode={filters?.monthlyRangeMode ?? "full"}
                 placeholder="انتخاب بازه زمانی"
                 className="w-full"
               />

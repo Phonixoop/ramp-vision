@@ -11,7 +11,8 @@ import {
   TabsTrigger,
 } from "~/components/shadcn/tabs";
 import Button from "~/ui/buttons";
-import { CalendarTab } from "./types";
+import { CalendarTab, MonthlyRangeMode } from "./types";
+import { getMonthlySixteenthRangeParts } from "./monthly-range";
 
 // Persian month names
 const PERSIAN_MONTHS = [
@@ -55,6 +56,10 @@ interface PersianCalendarPickerProps {
   className?: string;
   activeTab?: CalendarTab; // New prop for external tab control
   onActiveTabChange?: (tab: CalendarTab) => void; // New prop for external tab control
+  /** Show the opt-in "16th → 15th of next month" range toggle on the monthly tab. */
+  allowMonthlyRangeToggle?: boolean;
+  monthlyRangeMode?: MonthlyRangeMode;
+  onMonthlyRangeModeChange?: (mode: MonthlyRangeMode) => void;
 }
 
 // Reusable Calendar Header Component
@@ -408,6 +413,7 @@ const MonthListView = ({
   selectedMonths,
   onMonthsSelect,
   allowMultiMonthSelection,
+  monthlyRangeMode = "full",
 }: {
   currentDate: moment.Moment;
   selectedMonths: { start: moment.Moment; end: moment.Moment }[];
@@ -415,6 +421,7 @@ const MonthListView = ({
     months: { start: moment.Moment; end: moment.Moment }[],
   ) => void;
   allowMultiMonthSelection: boolean;
+  monthlyRangeMode?: MonthlyRangeMode;
 }) => {
   const currentYear = currentDate.jYear();
 
@@ -486,6 +493,58 @@ const MonthListView = ({
     );
   };
 
+  if (monthlyRangeMode === "16to15") {
+    return (
+      <div
+        className="grid grid-cols-3 gap-2"
+        style={{ direction: "rtl" }}
+      >
+        {months.map((month) => {
+          const range = getMonthlySixteenthRangeParts(
+            month.start.format("jYYYY/jMM/jDD"),
+          );
+          const selected = isMonthSelected(month);
+          return (
+            <button
+              key={month.value}
+              onClick={() => handleMonthClick(month)}
+              className={cn(
+                "flex items-center justify-center rounded-2xl border-2 px-2 py-2 text-center transition-all hover:scale-105",
+                selected
+                  ? "border-accent bg-accent text-secondary shadow-lg"
+                  : "border-primary/20 bg-secbuttn text-primary hover:border-accent/50 hover:bg-accent/10",
+              )}
+            >
+              {range ? (
+                <span className="flex flex-col items-center gap-0.5 leading-tight">
+                  <span className="whitespace-nowrap text-xs font-semibold">
+                    {range.start.dayMonth}
+                  </span>
+                  {range.yearsDiffer && (
+                    <span className="text-[10px] opacity-65">
+                      {range.start.year}
+                    </span>
+                  )}
+                  <span className="text-[10px] font-bold opacity-70">•</span>
+                  <span className="whitespace-nowrap text-xs font-semibold">
+                    {range.end.dayMonth}
+                  </span>
+                  {range.yearsDiffer && (
+                    <span className="text-[10px] opacity-65">
+                      {range.end.year}
+                    </span>
+                  )}
+                </span>
+              ) : (
+                <span className="text-sm font-semibold">{month.name}</span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-4">
       {/* <div className="text-center">
@@ -496,7 +555,7 @@ const MonthListView = ({
       </div> */}
 
       <div
-        className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4"
+        className="grid grid-cols-3 gap-2"
         style={{ direction: "rtl" }}
       >
         {months.map((month) => (
@@ -540,6 +599,9 @@ export function PersianCalendarPicker({
   className,
   activeTab,
   onActiveTabChange,
+  allowMonthlyRangeToggle = false,
+  monthlyRangeMode = "full",
+  onMonthlyRangeModeChange,
 }: PersianCalendarPickerProps) {
   // Effective selections (plain derived values, computed before the state so the
   // calendar can open on the month of an already picked date/month)
@@ -971,7 +1033,7 @@ export function PersianCalendarPicker({
         </TabsContent>
 
         <TabsContent value="monthly" className="mt-4">
-          <div className="min-h-[372px] max-w-[374px] space-y-4">
+          <div className="min-h-[372px] max-w-[460px] space-y-4">
             <CalendarHeader
               currentDate={currentDate}
               onPreviousMonth={goToPrevious}
@@ -988,12 +1050,38 @@ export function PersianCalendarPicker({
               activeTab={activeTabState}
             />
 
+            {allowMonthlyRangeToggle && (
+              <label
+                dir="rtl"
+                title="به‌جای اول تا آخر ماه، از ۱۶ ام ماه انتخاب‌شده تا ۱۵ ام ماه بعد محاسبه شود"
+                className={cn(
+                  "flex w-full cursor-pointer select-none items-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium transition-colors",
+                  monthlyRangeMode === "16to15"
+                    ? "border-accent bg-accent/15 text-primary"
+                    : "border-primary/20 bg-secondary text-primary hover:border-accent/50 hover:bg-accent/10",
+                )}
+              >
+                <input
+                  type="checkbox"
+                  checked={monthlyRangeMode === "16to15"}
+                  onChange={(event) =>
+                    onMonthlyRangeModeChange?.(
+                      event.target.checked ? "16to15" : "full",
+                    )
+                  }
+                  className="size-4 shrink-0 cursor-pointer accent-[rgb(var(--accent))]"
+                />
+                <span>۱۶ ام تا ۱۵ ام ماه بعد</span>
+              </label>
+            )}
+
             {showMonthListView ? (
               <MonthListView
                 currentDate={currentDate}
                 selectedMonths={effectiveSelectedMonths}
                 onMonthsSelect={handleMonthsSelect}
                 allowMultiMonthSelection={allowMultiMonthSelection}
+                monthlyRangeMode={monthlyRangeMode}
               />
             ) : (
               <CalendarGrid

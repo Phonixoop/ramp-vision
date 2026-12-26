@@ -137,6 +137,7 @@ export const useCityPage = (
         BranchType: filters?.filter?.BranchType,
       },
       periodType: filters?.periodType,
+      monthlyRangeMode: filters?.monthlyRangeMode ?? "full",
     }),
     [
       performanceCityFilter,
@@ -151,6 +152,7 @@ export const useCityPage = (
       filters?.filter?.BranchCode,
       filters?.filter?.BranchType,
       filters?.periodType,
+      filters?.monthlyRangeMode,
       defualtDateInfo.data,
       defaultProjectTypes,
       defualtRoles,

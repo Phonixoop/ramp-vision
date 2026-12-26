@@ -185,6 +185,7 @@ export function CitySessionProvider({ children }: { children: ReactNode }) {
         BranchType: apiFilters.filter.BranchType,
       },
       periodType: apiFilters.periodType,
+      monthlyRangeMode: apiFilters.monthlyRangeMode,
     },
     {
       enabled: ready,
