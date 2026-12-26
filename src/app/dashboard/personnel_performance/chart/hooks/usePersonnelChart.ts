@@ -3,6 +3,7 @@ import { useRouter, useParams } from "next/navigation";
 import { api } from "~/trpc/react";
 import { usePersonnelPerformanceChart } from "../context";
 import { PeriodType } from "../types";
+import type { MonthlyRangeMode } from "~/features/persian-calendar-picker/types";
 import { CityWithPerformanceData } from "~/types";
 import { distinctDataAndCalculatePerformance } from "~/utils/personnel-performance";
 import {
@@ -53,6 +54,7 @@ export const usePersonnelChart = () => {
     api.personnelPerformance.getCitiesWithPerformance.useQuery(
       {
         periodType: filters?.periodType ?? "ماهانه",
+        monthlyRangeMode: filters?.monthlyRangeMode ?? "full",
         filter: {
           Start_Date: filters?.filter?.Start_Date,
           ProjectType: filters?.filter?.ProjectType ?? defaultProjectTypes,
@@ -229,23 +231,29 @@ export const usePersonnelChart = () => {
   const handleCalendarSubmit = ({
     reportPeriod,
     selectedDates,
+    monthlyRangeMode,
   }: {
     reportPeriod: "daily" | "weekly" | "monthly";
     selectedDates: string[];
+    monthlyRangeMode?: MonthlyRangeMode;
   }) => {
     // Convert reportPeriod to PeriodType
     const newPeriodType = getPeriodType(reportPeriod);
     setReportPeriod(newPeriodType);
 
+    const nextMonthlyRangeMode =
+      newPeriodType === "ماهانه" ? (monthlyRangeMode ?? "full") : "full";
+
     // Update filters with the selected dates array and period type
     if (selectedDates.length > 0) {
-      setFilters({
+      setFilters((prev) => ({
         periodType: newPeriodType,
+        monthlyRangeMode: nextMonthlyRangeMode,
         filter: {
-          ...filters?.filter,
+          ...prev?.filter,
           Start_Date: selectedDates,
         },
-      });
+      }));
     }
   };
 

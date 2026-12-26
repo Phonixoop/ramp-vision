@@ -17,6 +17,7 @@ import { toast } from "sonner";
 import { api } from "~/trpc/react";
 import { useUrlParams } from "~/hooks/use-url-params";
 import { sortDates } from "~/lib/utils";
+import type { MonthlyRangeMode } from "~/features/persian-calendar-picker/types";
 import {
   calendarToPeriod,
   clearSavedDefaults,
@@ -86,6 +87,7 @@ type FiltersContextValue = {
   handleCalendarSubmit: (params: {
     reportPeriod: CalendarPeriod;
     selectedDates: string[];
+    monthlyRangeMode?: MonthlyRangeMode;
   }) => void;
   saveCurrentAsDefaults: () => void;
   resetToSystemDefaults: () => void;
@@ -112,6 +114,7 @@ function searchParamsToChartParams(
 ): ChartSearchParams {
   return {
     period: searchParams.get("period") ?? undefined,
+    monthly_range: searchParams.get("monthly_range") ?? undefined,
     dates: searchParams.get("dates") ?? undefined,
     project: searchParams.get("project") ?? undefined,
     contract: searchParams.get("contract") ?? undefined,
@@ -364,6 +367,7 @@ export function ChartFiltersProvider({ children }: { children: ReactNode }) {
     api.personnelPerformance.getCitiesWithPerformance.useQuery(
       {
         periodType: apiFilters.periodType,
+        monthlyRangeMode: apiFilters.monthlyRangeMode,
         filter: apiFilters.filter,
       },
       {
@@ -388,13 +392,17 @@ export function ChartFiltersProvider({ children }: { children: ReactNode }) {
     ({
       reportPeriod,
       selectedDates,
+      monthlyRangeMode,
     }: {
       reportPeriod: CalendarPeriod;
       selectedDates: string[];
+      monthlyRangeMode?: MonthlyRangeMode;
     }) => {
       updateParams({
         period: calendarToPeriod(reportPeriod),
         dates: selectedDates,
+        monthly_range:
+          reportPeriod === "monthly" ? (monthlyRangeMode ?? "full") : "full",
       });
     },
     [updateParams],

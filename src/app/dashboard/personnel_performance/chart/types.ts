@@ -1,4 +1,5 @@
 import type { ListSortOrder } from "~/app/v2/dashboard/personnel_performance/chart/model";
+import type { MonthlyRangeMode } from "~/features/persian-calendar-picker/types";
 
 export type CityWithPerformanceData = {
   Id: number;
@@ -34,6 +35,7 @@ export type PeriodType = "روزانه" | "هفتگی" | "ماهانه";
 
 export type FilterType = {
   periodType: PeriodType;
+  monthlyRangeMode?: MonthlyRangeMode;
   filter: {
     CityName?: string[];
     Start_Date: string[];

@@ -41,6 +41,7 @@ function buildSystemFilters(period: PeriodType = "ماهانه"): FilterType {
   const system = systemSelectDefaults();
   return {
     periodType: period,
+    monthlyRangeMode: "full",
     filter: {
       ProjectType: [...system.project],
       ContractType: [...system.contract],
@@ -127,6 +128,7 @@ export function PersonnelPerformanceChartProvider({
     setDataFilters((prev) => ({
       ...prev,
       periodType: reportPeriod,
+      ...(reportPeriod === "ماهانه" ? {} : { monthlyRangeMode: "full" as const }),
     }));
   }, [reportPeriod]);
 
